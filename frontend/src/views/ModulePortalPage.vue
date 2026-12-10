@@ -52,15 +52,6 @@ onMounted(async () => {
       <div v-if="!loading" class="module-portal-actions">
         <RouterLink
           v-if="can('xingce')"
-          class="portal-tile portal-tile--xingce"
-          :to="{ name: 'LegacyXingce' }"
-          @click="savePortalLastModule('xingce')"
-        >
-          <span class="portal-tile-label">旧版行测</span>
-          <span class="portal-tile-sub">知识树、练习与错题本（旧版工作台）</span>
-        </RouterLink>
-        <RouterLink
-          v-if="can('xingce')"
           class="portal-tile portal-tile--xingce-vue"
           :to="{ name: 'XingceWorkspace' }"
           @click="savePortalLastModule('xingce_vue')"
@@ -103,14 +94,6 @@ onMounted(async () => {
         >
           <span class="portal-tile-label">面试</span>
           <span class="portal-tile-sub">结构化面试题库、答题框架与练习</span>
-        </RouterLink>
-        <RouterLink
-          v-if="me?.is_super_admin"
-          class="portal-tile portal-tile--admin"
-          :to="{ name: 'AdminUsers' }"
-        >
-          <span class="portal-tile-label">系统管理</span>
-          <span class="portal-tile-sub">分配账号与模块权限</span>
         </RouterLink>
       </div>
       <p v-if="!loading && me && !me.modules?.length && !me.is_super_admin" class="module-portal-note module-portal-note--warn">
