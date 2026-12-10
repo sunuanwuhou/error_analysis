@@ -6,7 +6,20 @@ import { cloneDefaultDirTree, cloneDefaultTypeRules } from '@/lib/xingceDefaults
 
 // ── 知识树工具 ────────────────────────────────────────────────────────────────
 
-const FIXED_ROOT_ORDER = ['言语理解与表达', '判断推理', '数量关系', '资料分析', '常识判断', '其他']
+// 与旧版一级知识目录对齐：旧版保留 9 个一级根（含未分类/其他/行政执法/政治理论），
+// 仅把明显的题型别名（如“片段阅读”）折叠到对应根下。此前这里只列 6 个，
+// 导致 buildTree 把未分类/行政执法/政治理论当作“脏根”折叠进“其他”。
+const FIXED_ROOT_ORDER = [
+  '言语理解与表达',
+  '判断推理',
+  '数量关系',
+  '资料分析',
+  '常识判断',
+  '未分类',
+  '其他',
+  '行政执法',
+  '政治理论',
+]
 const KNOWLEDGE_EXPANDED_STORAGE_KEY = 'xc_vue_knowledge_expanded_ids'
 const ACTIVE_NODE_STORAGE_KEY = 'xc_vue_active_node_id'
 const INVALID_NODE_TITLES = new Set(['undefined', 'null', 'nan', '[object object]'])
@@ -265,6 +278,65 @@ function buildTree(flatNodes: KnowledgeNode[]): KnowledgeNode[] {
   return roots as KnowledgeNode[]
 }
 
+/**
+ * 对齐旧版 resolveErrorKnowledgeNodeId（legacy-app.bundle.js:13772）：
+ * noteNodeId 在节点库中仍存在时直接用；否则按 type/subtype/subSubtype（优先）
+ * 或 knowledgePathTitles 逐级匹配原始节点。匹配基于原始扁平节点，避免展示层
+ * 的别名合并影响归属。
+ */
+function resolveErrorKnowledgeNodeId(e: ErrorEntry, flatNodes: KnowledgeNode[]): string {
+  const byId = new Map<string, KnowledgeNode>()
+  flatNodes.forEach(n => byId.set(String(n.id || ''), n))
+  const nid = String(e.noteNodeId || '').trim()
+  if (nid && byId.has(nid)) return nid
+
+  const rec = e as Record<string, unknown>
+  const seq = [e.type, e.subtype, e.subSubtype]
+    .map(v => String(v ?? '').trim())
+    .filter(Boolean)
+  const collapsed = seq.filter((t, i) => i === 0 || t !== seq[i - 1]).slice(0, 5)
+
+  const candidates: string[][] = []
+  if (collapsed.length) candidates.push(collapsed)
+  const kpt = rec.knowledgePathTitles
+  if (Array.isArray(kpt)) {
+    const arr = kpt.map(v => String(v ?? '').trim()).filter(Boolean).slice(0, 5)
+    if (arr.length) candidates.push(arr)
+  }
+
+  for (const titles of candidates) {
+    let siblings = flatNodes.filter(n => {
+      const pid = String(n.parentId || '').trim()
+      return !pid || !byId.has(pid)
+    })
+    let matched: KnowledgeNode | null = null
+    for (const title of titles) {
+      matched = siblings.find(n => String(n.title || '').trim() === title) || null
+      if (!matched) break
+      const curId = String(matched.id)
+      siblings = flatNodes.filter(n => String(n.parentId || '') === curId)
+    }
+    if (matched) return String(matched.id)
+  }
+  return ''
+}
+
+/** 把原始节点 id 映射到展示树节点 id（兼容别名合并后的 _mergedIds） */
+function mapToDisplayNodeId(id: string, tree: KnowledgeNode[]): string {
+  const walk = (nodes: KnowledgeNode[]): string => {
+    for (const n of nodes) {
+      const merged = (n as unknown as Record<string, unknown>)._mergedIds
+      if (String(n.id) === id || (Array.isArray(merged) && merged.map(String).includes(id))) {
+        return String(n.id)
+      }
+      const hit = walk(n.children || [])
+      if (hit) return hit
+    }
+    return ''
+  }
+  return walk(tree)
+}
+
 /** 收集节点及所有子孙的 id */
 function collectDescendantIds(node: KnowledgeNode): string[] {
   const ids: string[] = [...getNodeMergedIds(node)]
@@ -400,10 +472,13 @@ export const useXingceStore = defineStore('xingce', () => {
   /** 每个节点直接挂载的错题数（与旧版口径一致，含 mastered） */
   const errorCountByNode = computed(() => {
     const counts: Record<string, number> = {}
+    const flat = knowledgeNodes.value
+    const tree = knowledgeTree.value
     for (const e of workspaceErrors.value) {
-      if (e.noteNodeId) {
-        counts[e.noteNodeId] = (counts[e.noteNodeId] ?? 0) + 1
-      }
+      const rawId = resolveErrorKnowledgeNodeId(e, flat)
+      if (!rawId) continue
+      const displayId = mapToDisplayNodeId(rawId, tree) || rawId
+      counts[displayId] = (counts[displayId] ?? 0) + 1
     }
     return counts
   })

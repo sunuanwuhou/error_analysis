@@ -135,6 +135,36 @@ export interface IssueStats {
   recent_7d_count: number
 }
 
+export const SHENLUN_PAIN_TAGS = ['语言表达', '概括抽象', '规范机制', '信息判定'] as const
+export type ShenlunPainTag = (typeof SHENLUN_PAIN_TAGS)[number]
+
+export interface SourceReview {
+  id: string
+  source_id: string
+  node_id: string
+  review_md: string
+  pain_tags: ShenlunPainTag[]
+  wrong_count: number
+  last_practiced_at: string | null
+  status: 'open' | 'eased'
+  created_at: string
+  updated_at: string
+  question_preview: string
+  pain_snippet: string
+}
+
+export interface SourceReviewListResponse {
+  items: SourceReview[]
+  total: number
+  pain_tag_options: ShenlunPainTag[]
+}
+
+export interface DailyPracticeResponse {
+  items: SourceReview[]
+  total: number
+  pain_tag_options: ShenlunPainTag[]
+}
+
 const BASE = '/api/shenlun'
 
 function formatRequestError(status: number, body: unknown): string {
@@ -182,19 +212,6 @@ export const shenlunApi = {
     return request<SourceDetailResponse>(`/sources/${encodeURIComponent(sourceId)}`)
   },
 
-  listAttemptsForSource(sourceId: string) {
-    return request<{ items: AttemptSummary[] }>(
-      `/sources/${encodeURIComponent(sourceId)}/attempts`,
-    )
-  },
-
-  deleteAttempt(attemptId: string) {
-    return request<{ ok: boolean; id: string; source_id: string }>(
-      `/attempts/${encodeURIComponent(attemptId)}`,
-      { method: 'DELETE' },
-    )
-  },
-
   patchSourceNode(sourceId: string, node_id: string) {
     return request<SourceRecord>(`/sources/${encodeURIComponent(sourceId)}`, {
       method: 'PATCH',
@@ -214,39 +231,6 @@ export const shenlunApi = {
       method: 'POST',
       body: JSON.stringify(data),
     })
-  },
-
-  createAttempt(sourceId: string) {
-    return request<Attempt>('/attempts', {
-      method: 'POST',
-      body: JSON.stringify({ source_id: sourceId }),
-    })
-  },
-
-  saveAttempt(attemptId: string, data: { segments: Segment[]; my_final_summary: string }) {
-    return request<Attempt>(`/attempts/${attemptId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    })
-  },
-
-  /** Get the structured prompt text the user copies into their AI. */
-  getCCPrompt(attemptId: string) {
-    return request<{ attempt_id: string; prompt: string }>(
-      `/attempts/${attemptId}/cc-prompt`,
-    )
-  },
-
-  /** Submit the JSON text the user pasted back from their AI. */
-  pasteCCResult(attemptId: string, ccRaw: string) {
-    return request<Attempt>(`/attempts/${attemptId}/paste-cc-result`, {
-      method: 'POST',
-      body: JSON.stringify({ cc_raw: ccRaw }),
-    })
-  },
-
-  getAttempt(attemptId: string) {
-    return request<Attempt>(`/attempts/${attemptId}`)
   },
 
   getHubNote(nodeId: string) {
@@ -309,5 +293,46 @@ export const shenlunApi = {
     const q = new URLSearchParams()
     q.set('node_id', nodeId)
     return request<IssueStats>(`/issue-stats?${q.toString()}`)
+  },
+
+  upsertSourceReview(sourceId: string, data: { review_md: string; pain_tags?: string[] }) {
+    return request<SourceReview>(`/sources/${encodeURIComponent(sourceId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+
+  getSourceReview(sourceId: string) {
+    return request<SourceReview>(`/sources/${encodeURIComponent(sourceId)}/review`)
+  },
+
+  listReviews(params: {
+    nodeId: string
+    tag?: string
+    status?: 'open' | 'eased' | ''
+    limit?: number
+    offset?: number
+  }) {
+    const q = new URLSearchParams()
+    q.set('node_id', params.nodeId)
+    if (params.tag?.trim()) q.set('tag', params.tag.trim())
+    if (params.status) q.set('status', params.status)
+    if (params.limit) q.set('limit', String(params.limit))
+    if (params.offset) q.set('offset', String(params.offset))
+    return request<SourceReviewListResponse>(`/reviews?${q.toString()}`)
+  },
+
+  getDailyPractice(nodeId: string, limit = 5) {
+    const q = new URLSearchParams()
+    q.set('node_id', nodeId)
+    q.set('limit', String(limit))
+    return request<DailyPracticeResponse>(`/practice/daily?${q.toString()}`)
+  },
+
+  recordPracticeResult(reviewId: string, outcome: 'correct' | 'still_wrong') {
+    return request<SourceReview>(`/reviews/${encodeURIComponent(reviewId)}/practice-result`, {
+      method: 'POST',
+      body: JSON.stringify({ outcome }),
+    })
   },
 }

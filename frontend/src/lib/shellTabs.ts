@@ -89,14 +89,16 @@ export const SHELL_TABS: ShellTabDef[] = [
 ]
 
 const ROUTE_ACTIVE_TAB: Record<string, ShellTabId> = {
+  ShenlunSourceDetail: 'shenlun',
   ShenlunWorkbench: 'shenlun',
-  ShenlunResult: 'shenlun',
   XingceBankDrillExport: 'xingce_bank_drill',
   XingceExamInsight: 'xingce_suite',
 }
 
 export function getVisibleShellTabs(user?: MeUser): ShellTabDef[] {
   return SHELL_TABS.filter(tab => {
+    // 2026-12-09: 按要求隐藏「套卷」「模块练」入口（路由与页面代码保留，随时可恢复）
+    if (tab.id === 'xingce_suite' || tab.id === 'xingce_bank_drill') return false
     if (tab.superAdmin) return Boolean(user?.is_super_admin)
     if (tab.moduleKey) return hasModule(user, tab.moduleKey)
     return false

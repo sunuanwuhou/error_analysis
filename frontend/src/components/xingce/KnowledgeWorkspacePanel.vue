@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { KnowledgeNode } from '@/api/xingce'
 import { useXingceStore } from '@/stores/xingceStore'
 import ErrorCard from './ErrorCard.vue'
 import KnowledgeNodeModal from './KnowledgeNodeModal.vue'
 import KnowledgeNoteEditorModal from './KnowledgeNoteEditorModal.vue'
 import KnowledgeNotePreview from './KnowledgeNotePreview.vue'
+import {
+  buildNoteCopyPayload,
+  getNoteCopySuccessLabel,
+  type NoteCopyFormat,
+} from '@/lib/noteCopyFormat'
 
 const emit = defineEmits<{
   layoutMode: [mode: WorkspaceMode]
@@ -33,6 +38,10 @@ const nodeModal = ref<{
 } | null>(null)
 
 const showNoteEditor = ref(false)
+const copyMenuOpen = ref(false)
+const copyHint = ref('')
+const copyWrapRef = ref<HTMLElement | null>(null)
+let copyHintTimer: number | null = null
 
 const currentNode = computed(() => {
   const tree = store.knowledgeTree
@@ -231,6 +240,100 @@ function openPopupEditor() {
   showNoteEditor.value = true
 }
 
+/** 当前可见笔记：章节目录取预览章节，否则取当前节点（编辑中取草稿） */
+function getCopySource(): { title: string; path: string; markdown: string } {
+  const inDirectory =
+    workspaceMode.value === 'note'
+    && noteViewMode.value === 'directory'
+    && isTopLevel.value
+  if (inDirectory && directoryPreviewNode.value) {
+    const node = directoryPreviewNode.value
+    return {
+      title: String(node.title || ''),
+      path: store.getNodePathText(node.id),
+      markdown: normalizeMd(node.contentMd).trim(),
+    }
+  }
+  const node = currentNode.value
+  const markdown = (noteEditing.value ? draftMd.value : noteContent.value).trim()
+  return {
+    title: String(node?.title || ''),
+    path: node ? store.getNodePathText(node.id) : '',
+    markdown,
+  }
+}
+
+function fallbackCopyText(text: string): boolean {
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', 'readonly')
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  textarea.style.pointerEvents = 'none'
+  document.body.appendChild(textarea)
+  textarea.focus()
+  textarea.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  document.body.removeChild(textarea)
+  return ok
+}
+
+function showCopyHint(msg: string) {
+  copyHint.value = msg
+  if (copyHintTimer != null) window.clearTimeout(copyHintTimer)
+  copyHintTimer = window.setTimeout(() => {
+    copyHint.value = ''
+    copyHintTimer = null
+  }, 1800)
+}
+
+function toggleCopyMenu(ev?: Event) {
+  ev?.stopPropagation()
+  copyMenuOpen.value = !copyMenuOpen.value
+}
+
+async function copyNote(format: NoteCopyFormat) {
+  copyMenuOpen.value = false
+  const src = getCopySource()
+  const plainText = buildNoteCopyPayload(src, 'plain')
+  const text = buildNoteCopyPayload(src, format)
+  if (!text.trim()) {
+    window.alert('当前笔记为空')
+    return
+  }
+  const okLabel = format === 'compact'
+    ? getNoteCopySuccessLabel(format, plainText.length, text.length)
+    : getNoteCopySuccessLabel(format)
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      showCopyHint(okLabel)
+      return
+    }
+  } catch {
+    /* fallback below */
+  }
+  if (fallbackCopyText(text)) showCopyHint(okLabel)
+  else window.prompt('可复制以下内容（Ctrl+C）：', text)
+}
+
+function onDocClickForCopyMenu(ev: MouseEvent) {
+  if (!copyMenuOpen.value) return
+  const el = copyWrapRef.value
+  if (el && !el.contains(ev.target as Node)) copyMenuOpen.value = false
+}
+
+onMounted(() => document.addEventListener('click', onDocClickForCopyMenu))
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClickForCopyMenu)
+  if (copyHintTimer != null) window.clearTimeout(copyHintTimer)
+})
+
 function startEdit() {
   draftMd.value = noteContent.value
   noteEditing.value = true
@@ -270,6 +373,29 @@ defineExpose({ startEdit })
         </div>
         <div class="knowledge-workspace-node-actions">
           <button type="button" class="btn btn-sm btn-secondary" @click="openPopupEditor">弹窗编辑</button>
+          <div ref="copyWrapRef" class="knowledge-note-copy-wrap">
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary"
+              title="复制当前笔记"
+              @click="toggleCopyMenu"
+            >
+              一键复制
+            </button>
+            <div v-if="copyMenuOpen" class="knowledge-note-copy-menu" role="menu">
+              <button type="button" role="menuitem" @click="copyNote('md')">复制 Markdown</button>
+              <button type="button" role="menuitem" @click="copyNote('plain')">复制纯文本</button>
+              <button
+                type="button"
+                role="menuitem"
+                title="去掉空格与换行，节省 AI 字数"
+                @click="copyNote('compact')"
+              >
+                复制压缩版（AI）
+              </button>
+            </div>
+            <span v-if="copyHint" class="knowledge-note-copy-hint">✓ {{ copyHint }}</span>
+          </div>
           <button type="button" class="btn btn-sm btn-secondary" @click="openRename">重命名</button>
           <button type="button" class="btn btn-sm btn-secondary" @click="openMove">移动</button>
           <button type="button" class="btn btn-sm btn-secondary" @click="openCreateChild">+ 新建下级</button>
@@ -453,3 +579,51 @@ defineExpose({ startEdit })
     @close="showNoteEditor = false"
   />
 </template>
+
+<style scoped>
+.knowledge-note-copy-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.knowledge-note-copy-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.knowledge-note-copy-menu button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.knowledge-note-copy-menu button:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.knowledge-note-copy-hint {
+  font-size: 12px;
+  color: #15803d;
+  white-space: nowrap;
+}
+</style>

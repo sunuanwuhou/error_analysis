@@ -13,6 +13,7 @@ const LOCAL_BACKUP_STATUS_STYLE = {
 
 const localBackupUiState = {
   list: [],
+  selectedIds: new Set(),
   busy: false,
   busyAction: '',
   busyBackupId: '',
@@ -71,39 +72,68 @@ function setLocalBackupBusy(busy, action, backupId) {
   localBackupUiState.busyBackupId = busy ? String(backupId || '') : '';
 }
 
+function syncLocalBackupSelectAll() {
+  const selectAll = document.getElementById('localBackupSelectAll');
+  if (!selectAll) return;
+  const ids = localBackupUiState.list
+    .map((item) => String((item && item.id) || '').trim())
+    .filter(Boolean);
+  const selectedCount = ids.filter((id) => localBackupUiState.selectedIds.has(id)).length;
+  selectAll.checked = ids.length > 0 && selectedCount === ids.length;
+  selectAll.indeterminate = selectedCount > 0 && selectedCount < ids.length;
+  selectAll.disabled = !!localBackupUiState.busy || ids.length === 0;
+}
+
 function syncLocalBackupButtons() {
   const listEl = document.getElementById('localBackupList');
-  if (!listEl) return;
-  listEl.querySelectorAll('button[data-local-backup-action]').forEach((btn) => {
-    const action = btn.getAttribute('data-local-backup-action') || '';
-    const backupId = btn.getAttribute('data-backup-id') || '';
-    const label = btn.getAttribute('data-label-default') || btn.textContent || '';
-    const isBusy = !!localBackupUiState.busy;
-    const isCurrent = isBusy
-      && localBackupUiState.busyAction === action
-      && localBackupUiState.busyBackupId === backupId;
-    const disableForBusy = isBusy && action !== 'download';
-    btn.disabled = disableForBusy;
-    btn.style.opacity = disableForBusy ? '0.65' : '';
-    btn.style.cursor = disableForBusy ? 'not-allowed' : '';
-    if (isCurrent && action === 'restore') {
-      btn.textContent = '恢复中...';
-    } else if (isCurrent && action === 'delete') {
-      btn.textContent = '删除中...';
-    } else {
-      btn.textContent = label;
-    }
-  });
+  if (listEl) {
+    listEl.querySelectorAll('button[data-local-backup-action]').forEach((btn) => {
+      const action = btn.getAttribute('data-local-backup-action') || '';
+      const backupId = btn.getAttribute('data-backup-id') || '';
+      const label = btn.getAttribute('data-label-default') || btn.textContent || '';
+      const isBusy = !!localBackupUiState.busy;
+      const isCurrent = isBusy
+        && localBackupUiState.busyAction === action
+        && localBackupUiState.busyBackupId === backupId;
+      const disableForBusy = isBusy && action !== 'download';
+      btn.disabled = disableForBusy;
+      btn.style.opacity = disableForBusy ? '0.65' : '';
+      btn.style.cursor = disableForBusy ? 'not-allowed' : '';
+      if (isCurrent && action === 'restore') {
+        btn.textContent = '恢复中...';
+      } else if (isCurrent && action === 'delete') {
+        btn.textContent = '删除中...';
+      } else {
+        btn.textContent = label;
+      }
+    });
+    listEl.querySelectorAll('input[data-local-backup-select]').forEach((input) => {
+      input.disabled = !!localBackupUiState.busy;
+    });
+  }
 
   document.querySelectorAll('#localBackupModal [data-local-backup-global]').forEach((btn) => {
     const action = btn.getAttribute('data-local-backup-global') || '';
     const label = btn.getAttribute('data-label-default') || btn.textContent || '';
     const isBusy = !!localBackupUiState.busy;
-    btn.disabled = isBusy;
-    btn.style.opacity = isBusy ? '0.65' : '';
-    btn.style.cursor = isBusy ? 'not-allowed' : '';
-    btn.textContent = isBusy && action === 'create' ? '备份中...' : label;
+    const selectedCount = localBackupUiState.selectedIds.size;
+    const batchDeleteIdleLabel = selectedCount > 0 ? `批量删除(${selectedCount})` : '批量删除';
+    btn.disabled = isBusy || (action === 'batch-delete' && selectedCount === 0);
+    btn.style.opacity = btn.disabled ? '0.65' : '';
+    btn.style.cursor = btn.disabled ? 'not-allowed' : '';
+    if (isBusy && action === 'create') {
+      btn.textContent = '备份中...';
+    } else if (isBusy && action === 'batch-delete') {
+      btn.textContent = '删除中...';
+    } else if (action === 'batch-delete') {
+      btn.textContent = batchDeleteIdleLabel;
+      btn.setAttribute('data-label-default', batchDeleteIdleLabel);
+    } else {
+      btn.textContent = label;
+    }
   });
+
+  syncLocalBackupSelectAll();
 }
 
 function ensureLocalBackupListBinding() {
@@ -129,7 +159,35 @@ function ensureLocalBackupListBinding() {
       void deleteLocalBackupById(backupId);
     }
   });
+  listEl.addEventListener('change', (event) => {
+    const target = event.target instanceof Element ? event.target.closest('input[data-local-backup-select]') : null;
+    if (!target || target.disabled) return;
+    const backupId = String(target.getAttribute('data-backup-id') || '').trim();
+    if (!backupId) return;
+    if (target.checked) localBackupUiState.selectedIds.add(backupId);
+    else localBackupUiState.selectedIds.delete(backupId);
+    syncLocalBackupButtons();
+  });
   localBackupUiState.listBound = true;
+}
+
+function toggleSelectAllLocalBackups() {
+  const selectAll = document.getElementById('localBackupSelectAll');
+  const checked = !!(selectAll && selectAll.checked);
+  localBackupUiState.selectedIds.clear();
+  if (checked) {
+    localBackupUiState.list.forEach((item) => {
+      const id = String((item && item.id) || '').trim();
+      if (id) localBackupUiState.selectedIds.add(id);
+    });
+  }
+  const listEl = document.getElementById('localBackupList');
+  if (listEl) {
+    listEl.querySelectorAll('input[data-local-backup-select]').forEach((input) => {
+      input.checked = checked;
+    });
+  }
+  syncLocalBackupButtons();
 }
 
 function ensureLocalBackupMenuButton() {
@@ -172,6 +230,10 @@ function renderLocalBackupList(items) {
 
   const list = Array.isArray(items) ? items.slice() : [];
   localBackupUiState.list = list;
+  const validIds = new Set(list.map((item) => String((item && item.id) || '').trim()).filter(Boolean));
+  localBackupUiState.selectedIds = new Set(
+    Array.from(localBackupUiState.selectedIds).filter((id) => validIds.has(id))
+  );
 
   if (!localBackupUiState.message || localBackupUiState.tone === 'info') {
     setLocalBackupStatus(getLocalBackupSummaryText(list), localBackupUiState.tone || 'info');
@@ -189,16 +251,22 @@ function renderLocalBackupList(items) {
     const label = String((item && item.label) || '');
     const title = label ? `${backupKindLabel(item && item.kind)} · ${label}` : backupKindLabel(item && item.kind);
     const backupArg = escapeLocalBackupText(id);
+    const checked = localBackupUiState.selectedIds.has(id) ? ' checked' : '';
     return `
       <div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#fff">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
-          <div>
-            <div style="font-weight:600;color:#111827">${escapeLocalBackupText(title)}</div>
-            <div style="font-size:12px;color:#667085;margin-top:4px">
-              时间：${escapeLocalBackupText(formatLocalBackupTime(item && item.createdAt))} · 大小：${escapeLocalBackupText(formatLocalBackupSize(item && item.sizeBytes))}
-            </div>
-            <div style="font-size:12px;color:#667085;margin-top:2px">
-              错题 ${Number(summary.errors || 0)} · 笔记 ${Number(summary.notesByType || 0)} · 知识点 ${Number(summary.knowledgeNodes || 0)}
+          <div style="display:flex;gap:10px;align-items:flex-start;min-width:0;flex:1">
+            <label style="display:inline-flex;align-items:center;margin-top:2px;cursor:pointer">
+              <input type="checkbox" data-local-backup-select="1" data-backup-id="${backupArg}"${checked}>
+            </label>
+            <div style="min-width:0">
+              <div style="font-weight:600;color:#111827">${escapeLocalBackupText(title)}</div>
+              <div style="font-size:12px;color:#667085;margin-top:4px">
+                时间：${escapeLocalBackupText(formatLocalBackupTime(item && item.createdAt))} · 大小：${escapeLocalBackupText(formatLocalBackupSize(item && item.sizeBytes))}
+              </div>
+              <div style="font-size:12px;color:#667085;margin-top:2px">
+                错题 ${Number(summary.errors || 0)} · 笔记 ${Number(summary.notesByType || 0)} · 知识点 ${Number(summary.knowledgeNodes || 0)}
+              </div>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -376,6 +444,7 @@ async function deleteLocalBackupById(backupId) {
 
   try {
     const data = await fetchJsonWithAuth(`/api/local-backups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    localBackupUiState.selectedIds.delete(id);
     localBackupUiState.message = '';
     localBackupUiState.tone = 'info';
     renderLocalBackupList(data && data.items ? data.items : []);
@@ -384,6 +453,56 @@ async function deleteLocalBackupById(backupId) {
   } catch (error) {
     setLocalBackupStatus(`删除失败：${(error && error.message) || 'unknown error'}`, 'error');
     showToast(`删除失败：${(error && error.message) || 'unknown error'}`, 'error');
+  } finally {
+    setLocalBackupBusy(false, '', '');
+    syncLocalBackupButtons();
+  }
+}
+
+async function deleteSelectedLocalBackups() {
+  const ids = Array.from(localBackupUiState.selectedIds).filter(Boolean);
+  if (!ids.length) {
+    showToast('请先勾选要删除的备份', 'warning');
+    return;
+  }
+  if (!confirm(`确认删除选中的 ${ids.length} 份本地备份？`)) return;
+
+  setLocalBackupBusy(true, 'batch-delete', '');
+  setLocalBackupStatus(`正在批量删除 ${ids.length} 份备份...`, 'warning');
+  syncLocalBackupButtons();
+
+  let deleted = 0;
+  let lastItems = null;
+  const failed = [];
+  try {
+    for (const id of ids) {
+      try {
+        const data = await fetchJsonWithAuth(`/api/local-backups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        deleted += 1;
+        localBackupUiState.selectedIds.delete(id);
+        lastItems = data && data.items ? data.items : lastItems;
+        setLocalBackupStatus(`正在批量删除…已完成 ${deleted}/${ids.length}`, 'warning');
+      } catch (error) {
+        failed.push({ id, message: (error && error.message) || 'unknown error' });
+      }
+    }
+    localBackupUiState.message = '';
+    localBackupUiState.tone = 'info';
+    if (Array.isArray(lastItems)) {
+      renderLocalBackupList(lastItems);
+    } else {
+      await refreshLocalBackups();
+    }
+    if (failed.length) {
+      setLocalBackupStatus(`批量删除完成：成功 ${deleted} 份，失败 ${failed.length} 份。`, 'warning');
+      showToast(`批量删除部分失败：成功 ${deleted}，失败 ${failed.length}`, 'warning');
+    } else {
+      setLocalBackupStatus(`批量删除成功：已移除 ${deleted} 份备份。`, 'success');
+      showToast(`已删除 ${deleted} 份本地备份`, 'success');
+    }
+  } catch (error) {
+    setLocalBackupStatus(`批量删除失败：${(error && error.message) || 'unknown error'}`, 'error');
+    showToast(`批量删除失败：${(error && error.message) || 'unknown error'}`, 'error');
   } finally {
     setLocalBackupBusy(false, '', '');
     syncLocalBackupButtons();
@@ -414,4 +533,6 @@ window.createManualLocalBackup = createManualLocalBackup;
 window.downloadLocalBackupById = downloadLocalBackupById;
 window.restoreLocalBackupById = restoreLocalBackupById;
 window.deleteLocalBackupById = deleteLocalBackupById;
+window.toggleSelectAllLocalBackups = toggleSelectAllLocalBackups;
+window.deleteSelectedLocalBackups = deleteSelectedLocalBackups;
 window.ensureDailyLocalBackup = ensureDailyLocalBackup;

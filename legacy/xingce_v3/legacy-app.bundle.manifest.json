@@ -1,8 +1,8 @@
 {
-  "built_at": "2026-07-03T14:44:15Z",
+  "built_at": "2026-08-14T23:40:06Z",
   "css_bundle": {
     "path": "legacy/xingce_v3/styles/legacy-app.bundle.css",
-    "sha256": "124f93967cb74983c6276e965fbef8511164d94169144a3c7213deeff75dc4a8",
+    "sha256": "4f1f9c83b479a1a0ea5bf7dd431a501960616fa7f3a0e3dd05e7dd0223cd5b7f",
     "sources": [
       "styles/main/00-base-reset.css",
       "styles/main/01-sidebar.css",
@@ -45,7 +45,7 @@
   },
   "js_bundle": {
     "path": "legacy/xingce_v3/modules/legacy-app.bundle.js",
-    "sha256": "c4ac53dde90d588c0319f4626d859dbf176badd6432803589c13b639e9e511ea",
+    "sha256": "6a27d8545fa21e5cd565b168e0283512c6bb89ad4654efd17f57cb5d371dd7d1",
     "sources": [
       "modules/main/00-event-dispatcher.js",
       "modules/main/state/01a-reason-utils.js",
@@ -186,13 +186,13 @@
     },
     "deferred": {
       "path": "legacy/v51_frontend/deferred-partials.bundle.html",
-      "sha256": "8d4a8e40d249810a57b747419a9d61a30c0d038e038c6782d00f3758d6331f1a"
+      "sha256": "1ae45e91c583569d78835e28b6d47a2cf7a4a4febe17286be97e17091bef90a6"
     }
   },
   "js_view_bundles": {
     "home": {
       "path": "legacy/xingce_v3/modules/legacy-app.home.bundle.js",
-      "sha256": "1d1e1cd006350f5fe909f4422bcb5a047337e6a4f7871da4e984062904cb1cfc",
+      "sha256": "7f6c1c9b5452161cd83219aef05b18301f22f4717a8fcda2d448b97901ca6df0",
       "sources": [
         "modules/main/00-event-dispatcher.js",
         "modules/main/state/01a-reason-utils.js",
@@ -247,7 +247,7 @@
     },
     "workspace": {
       "path": "legacy/xingce_v3/modules/legacy-app.workspace.bundle.js",
-      "sha256": "c3dc59ec9e69fe3dde60ff911a6be15f4c1017316a33292ad3819b859cb0f603",
+      "sha256": "2c96a97ef088ca9f788f35d43428604c20bc6ccc4545d2ca320411a8ff260d02",
       "sources": [
         "modules/main/10-notes-panel.js",
         "modules/main/11-typed-note-tree.js",
@@ -297,7 +297,7 @@
     },
     "modal": {
       "path": "legacy/xingce_v3/modules/legacy-app.modal.bundle.js",
-      "sha256": "f53c85f66ccda1b4d924fd5137d2ca2a7709a45e07714aaad510ae82bb55632e",
+      "sha256": "3b3d2e0dfb2d59c02a92eef1500f5c68273e2a02bc3cc7f039ea0c836c5f8c3c",
       "sources": [
         "modules/main/06-ai-workbench.js",
         "modules/main/image/07a-image-value-utils.js",
@@ -348,7 +348,7 @@
     },
     "bootstrap": {
       "path": "legacy/xingce_v3/modules/legacy-app.bootstrap.bundle.js",
-      "sha256": "540c4d949d57dbd7c55f47853e5be2564a875aea3fdac9ba24820941d459f681",
+      "sha256": "ec6be5216f3db623f8eb359eaca9a523c13a122c1e4c6995e7b946c3349bcc6a",
       "sources": [
         "modules/main/99-bootstrap.js"
       ]

@@ -137,7 +137,20 @@ function startRandomNoteReview() {
   randomNoteSkipSet = new Set();
   const queue = _buildRandomNoteReviewQueue('');
   if (!queue.length) {
-    showToast('暂无可复习笔记（需要有内容）', 'warning');
+    const viewStats = (typeof getRandomNoteViewStats === 'function')
+      ? getRandomNoteViewStats()
+      : { viewed: 0, unviewed: 0 };
+    ensureRandomNoteReviewModal();
+    openModal('randomNoteReviewModal');
+    randomNoteReviewQueue = [];
+    randomNoteReviewIndex = -1;
+    renderRandomNoteReview();
+    showToast(
+      Number(viewStats.viewed || 0) > 0
+        ? '未看过的笔记都已看完，可点「刷新」从头计数'
+        : '暂无可复习笔记（需要有内容）',
+      'warning',
+    );
     return;
   }
   randomNoteReviewQueue = queue;
@@ -145,6 +158,25 @@ function startRandomNoteReview() {
   ensureRandomNoteReviewModal();
   openModal('randomNoteReviewModal');
   renderRandomNoteReview();
+}
+
+function randomNoteReviewRefresh() {
+  if (typeof ensureKnowledgeState === 'function') {
+    ensureKnowledgeState({ repair: false, persist: false });
+  }
+  const cleared = (typeof clearRandomNoteReviewedCycle === 'function')
+    ? clearRandomNoteReviewedCycle()
+    : 0;
+  randomNoteSkipSet = new Set();
+  const queue = _buildRandomNoteReviewQueue('');
+  randomNoteReviewQueue = queue;
+  randomNoteReviewIndex = queue.length ? 0 : -1;
+  renderRandomNoteReview();
+  if (!queue.length) {
+    showToast('刷新后仍无可复习笔记', 'warning');
+    return;
+  }
+  showToast(cleared > 0 ? `已刷新，清空 ${cleared} 条看过记录，从头计数` : '已刷新，从头计数', 'success');
 }
 
 function randomNoteReviewPrev() {
@@ -163,7 +195,7 @@ function randomNoteReviewShuffle() {
   const current = randomNoteReviewQueue[randomNoteReviewIndex];
   const nextQueue = _buildRandomNoteReviewQueue(current && current.nodeId);
   if (!nextQueue.length) {
-    showToast('没有更多可切换笔记', 'warning');
+    showToast('没有更多未看过的笔记，可点「刷新」从头计数', 'warning');
     return;
   }
   randomNoteReviewQueue = nextQueue;

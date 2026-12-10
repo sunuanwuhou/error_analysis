@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { shenlunApi, type IssueEntry, type IssueStats } from '@/api/shenlun'
 import IssueTagChip from '@/components/shenlun/IssueTagChip.vue'
 import {
-  buildResultIssueLink,
+  buildSourceDetailLink,
   formatDetectedAt,
   formatIssueScope,
   formatPaperMeta,
@@ -125,8 +125,9 @@ const groupedBySource = computed(() => {
   )
 })
 
-function openResult(entry: IssueEntry) {
-  void router.push(buildResultIssueLink(entry.attempt_id, entry))
+function openSource(entry: IssueEntry) {
+  if (!entry.source_id) return
+  void router.push(buildSourceDetailLink(entry.source_id, entry.node_id))
 }
 
 function evidenceLines(entry: IssueEntry): string[] {
@@ -228,7 +229,14 @@ defineExpose({ reload: () => loadAll(props.nodeId) })
             <li v-for="(line, i) in evidenceLines(entry)" :key="i">{{ line }}</li>
           </ul>
           <p v-if="entry.cc_comment" class="issue-card-comment">{{ entry.cc_comment }}</p>
-          <button type="button" class="issue-card-go" @click="openResult(entry)">查看复盘 →</button>
+          <button
+            v-if="entry.source_id"
+            type="button"
+            class="issue-card-go"
+            @click="openSource(entry)"
+          >
+            查看题目 →
+          </button>
         </li>
       </ul>
 
@@ -247,7 +255,14 @@ defineExpose({ reload: () => loadAll(props.nodeId) })
                 <span class="issue-card-time">{{ formatDetectedAt(entry.detected_at) }}</span>
               </div>
               <p class="issue-card-q">{{ entry.question_preview }}</p>
-              <button type="button" class="issue-card-go" @click="openResult(entry)">查看复盘 →</button>
+              <button
+            v-if="entry.source_id"
+            type="button"
+            class="issue-card-go"
+            @click="openSource(entry)"
+          >
+            查看题目 →
+          </button>
             </li>
           </ul>
         </section>
@@ -267,7 +282,14 @@ defineExpose({ reload: () => loadAll(props.nodeId) })
                 </span>
               </div>
               <p v-if="entry.cc_comment" class="issue-card-comment">{{ entry.cc_comment }}</p>
-              <button type="button" class="issue-card-go" @click="openResult(entry)">查看复盘 →</button>
+              <button
+            v-if="entry.source_id"
+            type="button"
+            class="issue-card-go"
+            @click="openSource(entry)"
+          >
+            查看题目 →
+          </button>
             </li>
           </ul>
         </section>

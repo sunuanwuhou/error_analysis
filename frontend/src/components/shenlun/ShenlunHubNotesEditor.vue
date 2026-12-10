@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void
+  (e: 'blur'): void
 }>()
 
 const root = ref<HTMLDivElement>()
@@ -153,6 +154,9 @@ function attachVditor(value: string) {
     input(md: string) {
       if (suppressInput) return
       emit('update:modelValue', md)
+    },
+    blur() {
+      emit('blur')
     },
   })
 

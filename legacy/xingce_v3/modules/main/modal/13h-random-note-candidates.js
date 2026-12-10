@@ -280,13 +280,59 @@ function getRandomNoteReviewCandidateCount() {
   return _collectRandomNoteCandidates().length;
 }
 
+function _randomNoteTodayKey() {
+  return (typeof today === 'function') ? today() : new Date().toISOString().split('T')[0];
+}
+
+function _isRandomNoteReviewedToday(trackingEntry) {
+  if (!trackingEntry || typeof trackingEntry !== 'object') return false;
+  return String(trackingEntry.lastViewedDate || '') === _randomNoteTodayKey()
+    && String(trackingEntry.lastSource || '') === 'random_note_review';
+}
+
+function _isRandomNoteReviewedTodayByNodeId(nodeId) {
+  const id = String(nodeId || '').trim();
+  if (!id) return false;
+  return _isRandomNoteReviewedToday(noteReviewTracking && noteReviewTracking[id]);
+}
+
 function getRandomNoteTodayReviewedCount() {
-  const todayKey = (typeof today === 'function') ? today() : new Date().toISOString().split('T')[0];
-  return Object.values(noteReviewTracking || {}).filter((item) => {
-    if (!item || typeof item !== 'object') return false;
-    return String(item.lastViewedDate || '') === todayKey
-      && String(item.lastSource || '') === 'random_note_review';
-  }).length;
+  return Object.values(noteReviewTracking || {}).filter((item) => _isRandomNoteReviewedToday(item)).length;
+}
+
+function getRandomNoteViewStats(rootId) {
+  const scopedRootId = rootId != null ? rootId : randomNoteRootFilter;
+  const candidates = _collectRandomNoteCandidates(scopedRootId);
+  let viewed = 0;
+  let unviewed = 0;
+  candidates.forEach((item) => {
+    if (_isRandomNoteReviewedTodayByNodeId(item.nodeId)) viewed += 1;
+    else unviewed += 1;
+  });
+  return { viewed, unviewed, total: candidates.length };
+}
+
+function clearRandomNoteReviewedCycle(rootId) {
+  noteReviewTracking = noteReviewTracking || {};
+  const scopedRootId = rootId != null ? rootId : randomNoteRootFilter;
+  const targetIds = new Set(
+    _collectRandomNoteCandidates(scopedRootId).map(item => String(item.nodeId || '')).filter(Boolean),
+  );
+  let cleared = 0;
+  Object.keys(noteReviewTracking).forEach((nodeId) => {
+    const entry = noteReviewTracking[nodeId];
+    if (!entry || typeof entry !== 'object') return;
+    if (targetIds.size && !targetIds.has(String(nodeId))) return;
+    if (!_isRandomNoteReviewedToday(entry)) return;
+    noteReviewTracking[nodeId] = {
+      ...entry,
+      lastViewedDate: '',
+      lastSource: entry.lastSource === 'random_note_review' ? '' : entry.lastSource,
+    };
+    cleared += 1;
+  });
+  if (cleared && typeof saveNoteReviewTracking === 'function') saveNoteReviewTracking();
+  return cleared;
 }
 
 function getRandomNoteErrorCount(nodeId) {
@@ -332,6 +378,7 @@ function _buildRandomNoteReviewQueue(excludeNodeId, options) {
     if (!item.nodeId) return false;
     if (item.nodeId === String(excludeNodeId || '')) return false;
     if (skipIds && typeof skipIds.has === 'function' && skipIds.has(item.nodeId)) return false;
+    if (_isRandomNoteReviewedTodayByNodeId(item.nodeId)) return false;
     return true;
   });
   if (!source.length) return [];

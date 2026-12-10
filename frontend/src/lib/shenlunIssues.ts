@@ -1,3 +1,5 @@
+import { nodeIdToRouteQuery } from '@/data/shenlunTree'
+
 export const SHENLUN_ISSUE_TAGS = [
   '要点遗漏',
   '表述空泛',
@@ -36,19 +38,19 @@ export function formatPaperMeta(parts: {
     .join(' · ')
 }
 
-export function buildResultIssueLink(attemptId: string, entry: {
-  scope: 'segment' | 'overall'
-  segment_index: number | null
-}): { name: string; params: { attemptId: string }; query: Record<string, string> } {
-  const query: Record<string, string> = { focus: 'issues' }
-  if (entry.scope === 'segment' && entry.segment_index !== null) {
-    query.segment = String(entry.segment_index)
-  } else {
-    query.tab = 'overall'
+
+export function buildSourceDetailLink(sourceId: string, nodeId?: string): {
+  name: string
+  params: { sourceId: string }
+  query: Record<string, string>
+} {
+  const query: Record<string, string> = {}
+  if (nodeId?.trim()) {
+    query.node = nodeIdToRouteQuery(nodeId)
   }
   return {
-    name: 'ShenlunResult',
-    params: { attemptId },
+    name: 'ShenlunSourceDetail',
+    params: { sourceId },
     query,
   }
 }

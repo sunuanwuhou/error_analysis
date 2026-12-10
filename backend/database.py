@@ -547,6 +547,36 @@ def init_shenlun_tables() -> None:
             ON shenlun_knowledge_nodes(user_id, parent_id, title)
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS shenlun_source_reviews (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              source_id TEXT NOT NULL REFERENCES shenlun_sources(id) ON DELETE CASCADE,
+              node_id TEXT NOT NULL DEFAULT '',
+              review_md TEXT NOT NULL DEFAULT '',
+              pain_tags TEXT NOT NULL DEFAULT '[]',
+              wrong_count INTEGER NOT NULL DEFAULT 0,
+              last_practiced_at TEXT,
+              status TEXT NOT NULL DEFAULT 'open',
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              UNIQUE(user_id, source_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_sl_reviews_user_node_status
+            ON shenlun_source_reviews(user_id, node_id, status, updated_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_sl_reviews_source
+            ON shenlun_source_reviews(source_id)
+            """
+        )
         conn.commit()
 
 

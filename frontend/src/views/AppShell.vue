@@ -16,8 +16,8 @@ import { useXingceStore } from '@/stores/xingceStore'
 import { defaultShellRouteName, shellTabForRouteName, type ShellTabId } from '@/lib/shellTabs'
 
 const HubPage = defineAsyncComponent(() => import('@/views/shenlun/HubPage.vue'))
+const SourceDetailPage = defineAsyncComponent(() => import('@/views/shenlun/SourceDetailPage.vue'))
 const WorkbenchPage = defineAsyncComponent(() => import('@/views/shenlun/WorkbenchPage.vue'))
-const ResultPage = defineAsyncComponent(() => import('@/views/shenlun/ResultPage.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -123,14 +123,12 @@ onMounted(async () => {
           v-if="mountedPanels.has('shenlun')"
           :class="panelClass('shenlun')"
         >
-          <KeepAlive>
-            <HubPage v-if="route.name === 'ShenlunHub'" key="shenlun-hub" />
-            <WorkbenchPage v-else-if="route.name === 'ShenlunWorkbench'" key="shenlun-workbench" />
-            <ResultPage
-              v-else-if="route.name === 'ShenlunResult'"
-              :key="`shenlun-result-${String(route.params.attemptId || '')}`"
-            />
-          </KeepAlive>
+          <HubPage v-if="route.name === 'ShenlunHub'" key="shenlun-hub" />
+          <SourceDetailPage
+            v-else-if="route.name === 'ShenlunSourceDetail'"
+            :key="`shenlun-source-${String(route.params.sourceId || '')}`"
+          />
+          <WorkbenchPage v-else-if="route.name === 'ShenlunWorkbench'" key="shenlun-workbench" />
         </div>
 
         <div

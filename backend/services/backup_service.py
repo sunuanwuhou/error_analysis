@@ -24,6 +24,7 @@ from backend.services.snapshot_service import build_backup_summary
 from backend.services.workspace_entity_service import (
     append_workspace_snapshot_ops,
     build_workspace_snapshot_from_entities,
+    dematerialize_snapshot_images,
     replace_workspace_entities_from_snapshot,
 )
 from backend.security import parse_iso_datetime, utcnow
@@ -99,6 +100,18 @@ def _normalize_backup_label(raw: str) -> str:
 def _make_backup_id(kind: str, created_at: str) -> str:
     stamp = created_at.replace(":", "").replace("-", "").replace("T", "_").split(".")[0]
     return f"{kind}_{stamp}"
+
+
+def _merge_image_rows(existing: list[dict[str, Any]], extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in list(existing or []) + list(extra or []):
+        image_hash = str(row.get("hash") or "")
+        if not image_hash or image_hash in seen:
+            continue
+        merged.append(row)
+        seen.add(image_hash)
+    return merged
 
 
 def _read_user_image_rows(conn: Any, user_id: str) -> list[dict[str, Any]]:
@@ -226,8 +239,9 @@ def _create_local_backup_snapshot(
                 return latest_same_kind, True
 
     with get_conn() as conn:
-        snapshot = build_workspace_snapshot_from_entities(user_id, conn)
-        image_rows = _read_user_image_rows(conn, user_id)
+        snapshot = build_workspace_snapshot_from_entities(user_id, conn, materialize_images=False)
+        snapshot, extra_image_rows = dematerialize_snapshot_images(user_id, snapshot)
+        image_rows = _merge_image_rows(_read_user_image_rows(conn, user_id), extra_image_rows)
     created_at = _now_local_iso()
     backup_id = _make_backup_id(kind, created_at)
     backup_dir = _user_backup_root(user_id) / backup_id
@@ -704,6 +718,10 @@ def restore_local_backup_response(
     backup_dir, snapshot, image_rows, meta = _load_snapshot_bundle(user_id, payload.backupId)
     restored_image_files = _restore_user_images(user_id, backup_dir)
     updated_at = utcnow().isoformat()
+    snapshot, extra_image_rows = dematerialize_snapshot_images(
+        user_id, snapshot, created_at=updated_at
+    )
+    image_rows = _merge_image_rows(image_rows, extra_image_rows)
     with get_conn() as conn:
         conn.execute(
             """
@@ -718,13 +736,16 @@ def restore_local_backup_response(
         replace_workspace_entities_from_snapshot(user_id, snapshot, conn, updated_at)
         conn.execute("DELETE FROM user_images WHERE user_id = ?", (user_id,))
         for row in image_rows:
+            image_hash = str(row.get("hash") or "")
+            if not image_hash:
+                continue
             conn.execute(
                 """
                 INSERT INTO user_images(hash, user_id, content_type, size_bytes, ref_count, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    str(row.get("hash") or ""),
+                    image_hash,
                     user_id,
                     str(row.get("content_type") or "image/jpeg"),
                     int(row.get("size_bytes") or 0),

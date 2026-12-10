@@ -118,8 +118,13 @@ function _applyFullBackup(data, mode, opts) {
     noteImages = data.noteImages;
     DB.set(KEY_NOTE_IMAGES, JSON.stringify(noteImages));
   }
-  knowledgeTree = data.knowledgeTree || null;
-  knowledgeNotes = data.knowledgeNotes || {};
+  if (mode === 'restore') {
+    knowledgeTree = data.knowledgeTree || null;
+    knowledgeNotes = data.knowledgeNotes || {};
+    if (typeof rebuildKnowledgeTreeLikeSync === 'function') {
+      knowledgeTree = rebuildKnowledgeTreeLikeSync(knowledgeTree);
+    }
+  }
   if (typeof hydrateKnowledgeContentFromStoredNotes === 'function') {
     hydrateKnowledgeContentFromStoredNotes();
   }
@@ -226,6 +231,9 @@ function _applyFullBackup(data, mode, opts) {
   if (mode === 'restore') {
     knowledgeTree = data.knowledgeTree || null;
     knowledgeNotes = data.knowledgeNotes || {};
+    if (typeof rebuildKnowledgeTreeLikeSync === 'function') {
+      knowledgeTree = rebuildKnowledgeTreeLikeSync(knowledgeTree);
+    }
   }
   if (typeof hydrateKnowledgeContentFromStoredNotes === 'function') {
     hydrateKnowledgeContentFromStoredNotes();
@@ -334,6 +342,9 @@ async function _applyCloudBackupStaged(data, updatedAt, opts) {
   withCloudAutoSaveSuppressed(() => withIncrementalSyncSuppressed(() => {
     knowledgeTree = data.knowledgeTree || null;
     knowledgeNotes = data.knowledgeNotes || {};
+    if (typeof rebuildKnowledgeTreeLikeSync === 'function') {
+      knowledgeTree = rebuildKnowledgeTreeLikeSync(knowledgeTree);
+    }
     if (typeof ensureKnowledgeNotesHydratedIntoTree === 'function') {
       ensureKnowledgeNotesHydratedIntoTree();
     } else if (typeof hydrateKnowledgeContentFromStoredNotes === 'function') {

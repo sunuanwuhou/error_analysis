@@ -36,6 +36,36 @@ function flattenKnowledgeNodesForSync(nodes, parentId, bucket) {
   return acc;
 }
 
+function flattenKnowledgeNodesForSyncPreferSort(nodes, parentId, bucket) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const acc = bucket || [];
+  list.forEach((node, idx) => {
+    if (!node) return;
+    const rawSort = node.sort;
+    const sort = Number.isFinite(Number(rawSort)) ? Number(rawSort) : idx;
+    acc.push({
+      id: String(node.id || newKnowledgeNodeId()),
+      parentId: String(parentId || ''),
+      title: String(node.title || ''),
+      contentMd: String(node.contentMd || ''),
+      updatedAt: String(node.updatedAt || ''),
+      sort
+    });
+    flattenKnowledgeNodesForSyncPreferSort(node.children || [], node.id, acc);
+  });
+  return acc;
+}
+
+function rebuildKnowledgeTreeLikeSync(tree) {
+  if (!tree || typeof tree !== 'object') return { version: 1, roots: [] };
+  const roots = Array.isArray(tree.roots) ? tree.roots : [];
+  if (typeof buildKnowledgeTreeFromSyncRecords !== 'function') {
+    return tree;
+  }
+  const records = flattenKnowledgeNodesForSyncPreferSort(roots);
+  return buildKnowledgeTreeFromSyncRecords(records);
+}
+
 function buildKnowledgeNodeSyncSnapshot() {
   const snapshot = new Map();
   flattenKnowledgeNodesForSync(getKnowledgeRootNodes(), '', []).forEach(record => {

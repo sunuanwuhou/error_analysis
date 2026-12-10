@@ -342,6 +342,64 @@ export function getRandomNoteTodayReviewedCount(tracking = loadNoteReviewTrackin
   }).length
 }
 
+export function isRandomNoteReviewedToday(
+  tracking: Record<string, NoteReviewTrackingEntry>,
+  nodeId: string,
+): boolean {
+  const id = String(nodeId || '').trim()
+  if (!id) return false
+  const entry = tracking[id]
+  if (!entry) return false
+  return String(entry.lastViewedDate || '') === todayKey()
+    && String(entry.lastSource || '') === 'random_note_review'
+}
+
+export function getRandomNoteViewStats(
+  ctx: RandomNoteStoreContext,
+  options: {
+    rootId?: string
+    tracking?: Record<string, NoteReviewTrackingEntry>
+  } = {},
+): { viewed: number; unviewed: number; total: number } {
+  const tracking = options.tracking ?? loadNoteReviewTracking()
+  const candidates = collectRandomNoteCandidates(ctx, options.rootId, tracking)
+  let viewed = 0
+  let unviewed = 0
+  for (const item of candidates) {
+    if (isRandomNoteReviewedToday(tracking, item.nodeId)) viewed += 1
+    else unviewed += 1
+  }
+  return { viewed, unviewed, total: candidates.length }
+}
+
+export function clearRandomNoteReviewedCycle(
+  tracking: Record<string, NoteReviewTrackingEntry>,
+  ctx: RandomNoteStoreContext,
+  rootId?: string,
+): { tracking: Record<string, NoteReviewTrackingEntry>; cleared: number } {
+  const targetIds = new Set(
+    collectRandomNoteCandidates(ctx, rootId, tracking)
+      .map(item => String(item.nodeId || ''))
+      .filter(Boolean),
+  )
+  const next = { ...tracking }
+  let cleared = 0
+  for (const nodeId of Object.keys(next)) {
+    const entry = next[nodeId]
+    if (!entry) continue
+    if (targetIds.size && !targetIds.has(String(nodeId))) continue
+    if (!isRandomNoteReviewedToday(next, nodeId)) continue
+    next[nodeId] = {
+      ...entry,
+      lastViewedDate: '',
+      lastSource: entry.lastSource === 'random_note_review' ? '' : entry.lastSource,
+    }
+    cleared += 1
+  }
+  saveNoteReviewTracking(next)
+  return { tracking: next, cleared }
+}
+
 export function getRandomNoteRootFilterOptions(ctx: RandomNoteStoreContext) {
   return ctx.knowledgeTree
     .map(node => ({ id: String(node.id || ''), title: String(node.title || '未命名模块') }))
@@ -376,6 +434,7 @@ export function buildRandomNoteReviewQueue(
     if (!item.nodeId) return false
     if (item.nodeId === String(options.excludeNodeId || '')) return false
     if (skipIds.has(item.nodeId)) return false
+    if (isRandomNoteReviewedToday(options.tracking || loadNoteReviewTracking(), item.nodeId)) return false
     return true
   })
   if (!source.length) return []

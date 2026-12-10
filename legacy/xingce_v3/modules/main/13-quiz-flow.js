@@ -80,6 +80,7 @@ window.startRandomNoteReview = startRandomNoteReview;
 window.randomNoteReviewPrev = randomNoteReviewPrev;
 window.randomNoteReviewNext = randomNoteReviewNext;
 window.randomNoteReviewShuffle = randomNoteReviewShuffle;
+window.randomNoteReviewRefresh = randomNoteReviewRefresh;
 window.startRandomNoteHighValuePractice = startRandomNoteHighValuePractice;
 window.openRandomNoteInWorkspace = openRandomNoteInWorkspace;
 window.getRandomNoteReviewCandidateCount = getRandomNoteReviewCandidateCount;

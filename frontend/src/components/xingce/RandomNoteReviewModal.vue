@@ -6,12 +6,13 @@ import type { ErrorEntry } from '@/api/xingce'
 import KnowledgeNotePreview from './KnowledgeNotePreview.vue'
 import {
   buildRandomNoteReviewQueue,
+  clearRandomNoteReviewedCycle,
   collectErrorsForRandomNotePractice,
   daysSince,
   formatGapDays,
   formatIsoTime,
   getRandomNoteRootFilterOptions,
-  getRandomNoteTodayReviewedCount,
+  getRandomNoteViewStats,
   loadNoteReviewTracking,
   markRandomNoteViewed,
   pickAllPracticeQueue,
@@ -48,7 +49,10 @@ const storeCtx = computed(() => ({
 }))
 
 const rootOptions = computed(() => getRandomNoteRootFilterOptions(storeCtx.value))
-const todayReviewedCount = computed(() => getRandomNoteTodayReviewedCount(tracking.value))
+const viewStats = computed(() => getRandomNoteViewStats(storeCtx.value, {
+  rootId: rootFilter.value,
+  tracking: tracking.value,
+}))
 
 const current = computed(() => {
   if (reviewIndex.value < 0 || reviewIndex.value >= reviewQueue.value.length) return null
@@ -128,12 +132,34 @@ function shuffleItem() {
     tracking: tracking.value,
   })
   if (!queue.length) {
-    window.alert('没有更多可切换笔记')
+    window.alert('没有更多未看过的笔记，可点「刷新」从头计数')
     return
   }
   reviewQueue.value = queue
   reviewIndex.value = 0
   markCurrentViewed()
+}
+
+function refreshCycle() {
+  const result = clearRandomNoteReviewedCycle(tracking.value, storeCtx.value, rootFilter.value)
+  tracking.value = result.tracking
+  skipIds.value = new Set()
+  const queue = buildRandomNoteReviewQueue(storeCtx.value, {
+    rootId: rootFilter.value,
+    mode: queueMode.value,
+    skipIds: skipIds.value,
+    tracking: tracking.value,
+  })
+  reviewQueue.value = queue
+  reviewIndex.value = queue.length ? 0 : -1
+  markCurrentViewed()
+  if (!queue.length) {
+    window.alert('刷新后仍无可复习笔记')
+    return
+  }
+  window.alert(result.cleared > 0
+    ? `已刷新，清空 ${result.cleared} 条看过记录，从头计数`
+    : '已刷新，从头计数')
 }
 
 function skipItem() {
@@ -227,13 +253,15 @@ rebuildQueue()
               <option value="">全部模块</option>
               <option v-for="opt in rootOptions" :key="opt.id" :value="opt.id">{{ opt.title }}</option>
             </select>
-            <span class="rnr-pill rnr-pill--green">今日已复习 {{ todayReviewedCount }} 条</span>
+            <span class="rnr-pill rnr-pill--green">已看过 {{ viewStats.viewed }}</span>
+            <span class="rnr-pill rnr-pill--blue">未看过 {{ viewStats.unviewed }}</span>
+            <button type="button" class="rnr-mode-btn" title="清空本轮看过记录，从头计数" @click="refreshCycle">刷新</button>
           </div>
         </div>
 
         <div v-if="!current" class="rnr-empty">
-          <strong>暂无可复习笔记</strong>
-          <span>请先在知识点下补充笔记内容，或调整模块筛选。</span>
+          <strong>{{ viewStats.viewed > 0 ? '当前未看过的笔记都已看完' : '暂无可复习笔记' }}</strong>
+          <span>{{ viewStats.viewed > 0 ? '展示即记为已看过；点「刷新」可清空本轮看过记录，从头计数。' : '请先在知识点下补充笔记内容，或调整模块筛选。' }}</span>
         </div>
 
         <template v-else>

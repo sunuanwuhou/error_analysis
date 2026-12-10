@@ -16,10 +16,16 @@ from backend.services.shenlun_issues import (
     row_to_issue_entry,
     sync_issue_entries_for_attempt,
 )
+from backend.services.shenlun_reviews import (
+    PAIN_TAGS,
+    normalize_pain_tags,
+    pick_daily_reviews,
+    row_to_source_review,
+)
 
 router = APIRouter(prefix="/api/shenlun", tags=["shenlun"])
 
-# 内置一级题型节点（仅允许在其下创建二级子节点）
+# 内置一级题型节点（种子；用户亦可在 parent_id="" 下创建自定义一级）
 BUILTIN_L1_NODE_IDS = frozenset({"type-summary", "type-analysis", "type-solution"})
 
 BUILTIN_L1_TITLES: dict[str, str] = {
@@ -27,6 +33,8 @@ BUILTIN_L1_TITLES: dict[str, str] = {
     "type-analysis": "综合分析",
     "type-solution": "提出对策",
 }
+
+ROOT_PARENT_ID = ""
 
 # ---------------------------------------------------------------------------
 # Pydantic schemas
@@ -65,12 +73,21 @@ class HubNotePutPayload(BaseModel):
 
 
 class CreateKnowledgeNodePayload(BaseModel):
-    parent_id: str
+    parent_id: str = ""
     title: str
 
 
 class PatchKnowledgeNodePayload(BaseModel):
     title: str
+
+
+class UpsertSourceReviewPayload(BaseModel):
+    review_md: str
+    pain_tags: Optional[list[str]] = None
+
+
+class PracticeResultPayload(BaseModel):
+    outcome: str  # correct | still_wrong
 
 
 # ---------------------------------------------------------------------------
@@ -88,11 +105,36 @@ def _row_to_knowledge_node(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _assert_valid_l1_parent(parent_id: str) -> str:
+def _get_user_knowledge_node(conn: Any, user_id: str, node_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT * FROM shenlun_knowledge_nodes
+        WHERE id = %s AND user_id = %s
+        """,
+        (node_id, user_id),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _is_user_root_node(conn: Any, user_id: str, node_id: str) -> bool:
+    row = _get_user_knowledge_node(conn, user_id, node_id)
+    return bool(row and str(row.get("parent_id") or "") == ROOT_PARENT_ID)
+
+
+def _is_note_only_child(conn: Any, user_id: str, node_id: str) -> bool:
+    row = _get_user_knowledge_node(conn, user_id, node_id)
+    if not row:
+        return False
+    return str(row.get("parent_id") or "") != ROOT_PARENT_ID
+
+
+def _assert_valid_parent_for_child(conn: Any, user_id: str, parent_id: str) -> str:
     pid = (parent_id or "").strip()
-    if pid not in BUILTIN_L1_NODE_IDS:
-        raise HTTPException(status_code=422, detail="parent_id must be a builtin level-1 node")
-    return pid
+    if pid in BUILTIN_L1_NODE_IDS:
+        return pid
+    if _is_user_root_node(conn, user_id, pid):
+        return pid
+    raise HTTPException(status_code=422, detail="parent_id must be a level-1 node")
 
 
 def _normalize_node_title(title: str) -> str:
@@ -104,24 +146,82 @@ def _normalize_node_title(title: str) -> str:
     return t
 
 
-def _get_user_child_node(conn: Any, user_id: str, node_id: str) -> dict[str, Any] | None:
-    row = conn.execute(
-        """
-        SELECT * FROM shenlun_knowledge_nodes
-        WHERE id = %s AND user_id = %s
-        """,
-        (node_id, user_id),
-    ).fetchone()
-    return dict(row) if row else None
-
-
 def _assert_node_allows_sources(conn: Any, user_id: str, node_id: str) -> None:
-    """子节点（用户自定义二级）不可挂题目。"""
+    """二级子节点（用户自定义，parent 非空）不可挂题目。"""
     nid = (node_id or "").strip()
     if not nid or nid in BUILTIN_L1_NODE_IDS:
         return
-    if _get_user_child_node(conn, user_id, nid):
+    if _is_note_only_child(conn, user_id, nid):
         raise HTTPException(status_code=422, detail="note-only child nodes cannot have practice sources")
+
+
+def _build_knowledge_tree(custom_nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_parent: dict[str, list[dict[str, Any]]] = {}
+    for node in custom_nodes:
+        by_parent.setdefault(str(node["parent_id"]), []).append(node)
+
+    def _children(parent_id: str) -> list[dict[str, Any]]:
+        rows = by_parent.get(parent_id, [])
+        return sorted(rows, key=lambda x: (int(x.get("sort_order") or 0), str(x.get("created_at") or "")))
+
+    tree: list[dict[str, Any]] = [
+        {
+            "id": nid,
+            "title": BUILTIN_L1_TITLES[nid],
+            "children": _children(nid),
+        }
+        for nid in sorted(BUILTIN_L1_NODE_IDS, key=lambda x: list(BUILTIN_L1_TITLES.keys()).index(x))
+    ]
+    for root in _children(ROOT_PARENT_ID):
+        tree.append(
+            {
+                "id": root["id"],
+                "title": root["title"],
+                "children": _children(str(root["id"])),
+            }
+        )
+    return tree
+
+
+def _delete_knowledge_node_cascade(conn: Any, user_id: str, node_id: str) -> None:
+    existing = _get_user_knowledge_node(conn, user_id, node_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="knowledge node not found")
+
+    is_root = str(existing.get("parent_id") or "") == ROOT_PARENT_ID
+    child_ids: list[str] = []
+    if is_root:
+        rows = conn.execute(
+            """
+            SELECT id FROM shenlun_knowledge_nodes
+            WHERE user_id = %s AND parent_id = %s
+            """,
+            (user_id, node_id),
+        ).fetchall()
+        child_ids = [str(r["id"]) for r in rows]
+
+    for cid in child_ids:
+        conn.execute(
+            "DELETE FROM shenlun_hub_notes WHERE user_id = %s AND node_id = %s",
+            (user_id, cid),
+        )
+        conn.execute(
+            "DELETE FROM shenlun_knowledge_nodes WHERE id = %s AND user_id = %s",
+            (cid, user_id),
+        )
+
+    conn.execute(
+        "UPDATE shenlun_sources SET node_id = %s WHERE user_id = %s AND node_id = %s",
+        ("", user_id, node_id),
+    )
+    conn.execute(
+        "DELETE FROM shenlun_hub_notes WHERE user_id = %s AND node_id = %s",
+        (user_id, node_id),
+    )
+    conn.execute(
+        "DELETE FROM shenlun_knowledge_nodes WHERE id = %s AND user_id = %s",
+        (node_id, user_id),
+    )
 
 def _source_key(question: str, material: str) -> str:
     """Stable dedup key: SHA-256 of normalized question+material."""
@@ -137,6 +237,34 @@ def _split_segments(material: str) -> list[dict[str, Any]]:
         for i, chunk in enumerate(raw)
         if chunk.strip()
     ]
+
+
+def _get_user_source(conn: Any, user_id: str, source_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM shenlun_sources WHERE id = %s AND user_id = %s",
+        (source_id, user_id),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _question_preview(text: str, max_len: int = 120) -> str:
+    t = re.sub(r"\s+", " ", (text or "").strip())
+    if len(t) <= max_len:
+        return t
+    return t[: max_len - 1] + "…"
+
+
+def _get_user_review(conn: Any, user_id: str, review_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT r.*, s.question_text_raw
+        FROM shenlun_source_reviews r
+        INNER JOIN shenlun_sources s ON s.id = r.source_id AND s.user_id = %s
+        WHERE r.id = %s AND r.user_id = %s
+        """,
+        (user_id, review_id, user_id),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def _row_to_source(row: dict[str, Any]) -> dict[str, Any]:
@@ -418,7 +546,7 @@ def put_hub_note(
 def get_knowledge_tree(
     xingce_session: Optional[str] = Cookie(default=None),
 ) -> dict[str, Any]:
-    """返回内置一级节点 + 当前用户自定义二级子节点。"""
+    """返回内置一级 + 用户自定义一级 + 各一级下的二级子节点。"""
     user = require_user(xingce_session)
     user_id: str = user["id"]
 
@@ -432,16 +560,8 @@ def get_knowledge_tree(
             (user_id,),
         ).fetchall()
 
-    children = [_row_to_knowledge_node(dict(r)) for r in rows]
-    tree = [
-        {
-            "id": nid,
-            "title": BUILTIN_L1_TITLES[nid],
-            "children": [c for c in children if c["parent_id"] == nid],
-        }
-        for nid in sorted(BUILTIN_L1_NODE_IDS, key=lambda x: list(BUILTIN_L1_TITLES.keys()).index(x))
-    ]
-    return {"tree": tree, "custom_nodes": children}
+    custom_nodes = [_row_to_knowledge_node(dict(r)) for r in rows]
+    return {"tree": _build_knowledge_tree(custom_nodes), "custom_nodes": custom_nodes}
 
 
 @router.post("/knowledge-nodes")
@@ -451,11 +571,16 @@ def create_knowledge_node(
 ) -> dict[str, Any]:
     user = require_user(xingce_session)
     user_id: str = user["id"]
-    parent_id = _assert_valid_l1_parent(payload.parent_id)
     title = _normalize_node_title(payload.title)
     now = utcnow().isoformat()
+    parent_id = (payload.parent_id or "").strip()
 
     with get_conn() as conn:
+        if parent_id:
+            parent_id = _assert_valid_parent_for_child(conn, user_id, parent_id)
+        else:
+            parent_id = ROOT_PARENT_ID
+
         dup = conn.execute(
             """
             SELECT id FROM shenlun_knowledge_nodes
@@ -505,7 +630,7 @@ def patch_knowledge_node(
     now = utcnow().isoformat()
 
     with get_conn() as conn:
-        existing = _get_user_child_node(conn, user_id, node_id)
+        existing = _get_user_knowledge_node(conn, user_id, node_id)
         if not existing:
             raise HTTPException(status_code=404, detail="knowledge node not found")
 
@@ -544,18 +669,7 @@ def delete_knowledge_node(
     user_id: str = user["id"]
 
     with get_conn() as conn:
-        existing = _get_user_child_node(conn, user_id, node_id)
-        if not existing:
-            raise HTTPException(status_code=404, detail="knowledge node not found")
-
-        conn.execute(
-            "DELETE FROM shenlun_hub_notes WHERE user_id = %s AND node_id = %s",
-            (user_id, node_id),
-        )
-        conn.execute(
-            "DELETE FROM shenlun_knowledge_nodes WHERE id = %s AND user_id = %s",
-            (node_id, user_id),
-        )
+        _delete_knowledge_node_cascade(conn, user_id, node_id)
 
     return {"ok": True, "id": node_id}
 
@@ -1254,3 +1368,228 @@ def get_issue_stats(
         "attempts_with_issues": int(summary["attempts_with_issues"] if summary else 0),
         "recent_7d_count": recent_7d,
     }
+
+
+@router.post("/sources/{source_id}/review")
+def upsert_source_review(
+    source_id: str,
+    payload: UpsertSourceReviewPayload,
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    user = require_user(xingce_session)
+    user_id: str = user["id"]
+    review_md = (payload.review_md or "").strip()
+    if not review_md:
+        raise HTTPException(status_code=422, detail="review_md required")
+
+    with get_conn() as conn:
+        source = _get_user_source(conn, user_id, source_id)
+        if not source:
+            raise HTTPException(status_code=404, detail="source not found")
+
+        pain_tags = normalize_pain_tags(payload.pain_tags, review_md)
+        now = utcnow().isoformat()
+        node_id = str(source.get("node_id") or "")
+
+        existing = conn.execute(
+            "SELECT id FROM shenlun_source_reviews WHERE user_id = %s AND source_id = %s",
+            (user_id, source_id),
+        ).fetchone()
+
+        if existing:
+            review_id = str(existing["id"])
+            conn.execute(
+                """
+                UPDATE shenlun_source_reviews
+                SET review_md = %s, pain_tags = %s, node_id = %s, status = 'open',
+                    updated_at = %s
+                WHERE id = %s AND user_id = %s
+                """,
+                (review_md, json.dumps(pain_tags, ensure_ascii=False), node_id, now, review_id, user_id),
+            )
+        else:
+            review_id = secrets.token_hex(16)
+            conn.execute(
+                """
+                INSERT INTO shenlun_source_reviews (
+                  id, user_id, source_id, node_id, review_md, pain_tags,
+                  wrong_count, last_practiced_at, status, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, 0, NULL, 'open', %s, %s)
+                """,
+                (
+                    review_id,
+                    user_id,
+                    source_id,
+                    node_id,
+                    review_md,
+                    json.dumps(pain_tags, ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+        conn.commit()
+
+        row = conn.execute(
+            "SELECT * FROM shenlun_source_reviews WHERE id = %s",
+            (review_id,),
+        ).fetchone()
+
+    preview = _question_preview(str(source.get("question_text_raw") or ""))
+    return row_to_source_review(dict(row), question_preview=preview)
+
+
+@router.get("/sources/{source_id}/review")
+def get_source_review(
+    source_id: str,
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    user = require_user(xingce_session)
+    user_id: str = user["id"]
+
+    with get_conn() as conn:
+        source = _get_user_source(conn, user_id, source_id)
+        if not source:
+            raise HTTPException(status_code=404, detail="source not found")
+
+        row = conn.execute(
+            "SELECT * FROM shenlun_source_reviews WHERE user_id = %s AND source_id = %s",
+            (user_id, source_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="review not found")
+
+    preview = _question_preview(str(source.get("question_text_raw") or ""))
+    return row_to_source_review(dict(row), question_preview=preview)
+
+
+@router.get("/reviews")
+def list_source_reviews(
+    node_id: str = Query("", description="申论知识树节点 id；空字符串表示未分类"),
+    tag: str = Query("", description="按 pain_tag 筛选"),
+    status: str = Query("", description="open 或 eased"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    user = require_user(xingce_session)
+    user_id: str = user["id"]
+
+    where_parts = ["r.user_id = %s", "r.node_id = %s"]
+    params: list[Any] = [user_id, node_id]
+
+    tag_val = tag.strip()
+    if tag_val:
+        where_parts.append("r.pain_tags LIKE %s")
+        params.append(f"%{tag_val}%")
+
+    status_val = status.strip()
+    if status_val in ("open", "eased"):
+        where_parts.append("r.status = %s")
+        params.append(status_val)
+
+    where_sql = " AND ".join(where_parts)
+
+    with get_conn() as conn:
+        total_row = conn.execute(
+            f"SELECT COUNT(*)::int AS c FROM shenlun_source_reviews r WHERE {where_sql}",
+            tuple(params),
+        ).fetchone()
+        total = int(total_row["c"] if total_row else 0)
+
+        rows = conn.execute(
+            f"""
+            SELECT r.*, s.question_text_raw
+            FROM shenlun_source_reviews r
+            INNER JOIN shenlun_sources s ON s.id = r.source_id AND s.user_id = %s
+            WHERE {where_sql}
+            ORDER BY r.updated_at DESC, r.id DESC
+            LIMIT %s OFFSET %s
+            """,
+            tuple([user_id] + params + [limit, offset]),
+        ).fetchall()
+
+    items = [
+        row_to_source_review(
+            dict(r),
+            question_preview=_question_preview(str(r.get("question_text_raw") or "")),
+        )
+        for r in rows
+    ]
+    return {"items": items, "total": total, "pain_tag_options": list(PAIN_TAGS)}
+
+
+@router.get("/practice/daily")
+def get_daily_practice(
+    node_id: str = Query("", description="申论知识树节点 id；空字符串表示未分类"),
+    limit: int = Query(5, ge=1, le=10),
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    user = require_user(xingce_session)
+    user_id: str = user["id"]
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT r.*, s.question_text_raw
+            FROM shenlun_source_reviews r
+            INNER JOIN shenlun_sources s ON s.id = r.source_id AND s.user_id = %s
+            WHERE r.user_id = %s AND r.node_id = %s AND r.review_md <> ''
+            ORDER BY r.updated_at DESC
+            """,
+            (user_id, user_id, node_id),
+        ).fetchall()
+
+    dict_rows = [dict(r) for r in rows]
+    picked = pick_daily_reviews(dict_rows, limit=limit)
+    items = [
+        row_to_source_review(
+            r,
+            question_preview=_question_preview(str(r.get("question_text_raw") or "")),
+        )
+        for r in picked
+    ]
+    return {"items": items, "total": len(items), "pain_tag_options": list(PAIN_TAGS)}
+
+
+@router.post("/reviews/{review_id}/practice-result")
+def record_practice_result(
+    review_id: str,
+    payload: PracticeResultPayload,
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    user = require_user(xingce_session)
+    user_id: str = user["id"]
+    outcome = (payload.outcome or "").strip()
+    if outcome not in ("correct", "still_wrong"):
+        raise HTTPException(status_code=422, detail="outcome must be correct or still_wrong")
+
+    with get_conn() as conn:
+        row = _get_user_review(conn, user_id, review_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="review not found")
+
+        now = utcnow().isoformat()
+        wrong_count = int(row.get("wrong_count") or 0)
+        if outcome == "still_wrong":
+            wrong_count += 1
+            status = "open"
+        else:
+            status = "eased" if wrong_count == 0 else "open"
+
+        conn.execute(
+            """
+            UPDATE shenlun_source_reviews
+            SET wrong_count = %s, last_practiced_at = %s, status = %s, updated_at = %s
+            WHERE id = %s AND user_id = %s
+            """,
+            (wrong_count, now, status, now, review_id, user_id),
+        )
+        conn.commit()
+
+        updated = conn.execute(
+            "SELECT * FROM shenlun_source_reviews WHERE id = %s",
+            (review_id,),
+        ).fetchone()
+
+    preview = _question_preview(str(row.get("question_text_raw") or ""))
+    return row_to_source_review(dict(updated), question_preview=preview)

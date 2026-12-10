@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import IssueStatsBar from '@/components/shenlun/IssueStatsBar.vue'
 import IssueTagChip from '@/components/shenlun/IssueTagChip.vue'
@@ -20,9 +20,7 @@ import {
   clearNoteDirty,
   countDirtyNotes,
   formatCacheTime,
-  isNoteDirty,
   listDirtyNoteIds,
-  markNoteDirty,
   readCacheMeta,
   readIssueStatsCache,
   readKnowledgeTreeCache,
@@ -31,16 +29,8 @@ import {
   writeCacheMeta,
   writeIssueStatsCache,
   writeKnowledgeTreeCache,
-  writeNoteLocal,
   writeSourcesCache,
 } from '@/lib/shenlunLocalCache'
-
-const ShenlunHubNotesEditor = defineAsyncComponent(
-  () => import('@/components/shenlun/ShenlunHubNotesEditor.vue'),
-)
-const IssueFeedPanel = defineAsyncComponent(
-  () => import('@/components/shenlun/IssueFeedPanel.vue'),
-)
 
 const route = useRoute()
 const router = useRouter()
@@ -132,152 +122,34 @@ async function deleteChildNode(nodeId: string, title: string) {
 }
 
 const items = ref<SourceSummary[]>([])
-const listCacheEmpty = ref(true)
+const listLoading = ref(false)
 const listError = ref<string | null>(null)
 const searchQuery = ref('')
 const deletingId = ref<string | null>(null)
 
-type HubMainSection = 'topics' | 'notes' | 'issues'
-const hubMainSection = ref<HubMainSection>('topics')
-const issueFeedRef = ref<InstanceType<typeof IssueFeedPanel> | null>(null)
-
+const topicListFilter = ref<'all' | 'reviewed' | 'has_issues'>('all')
 const issueStats = ref<IssueStats | null>(null)
 const topicIssueTagFilter = ref('')
-const topicListFilter = ref<'all' | 'reviewed' | 'has_issues'>('all')
-const issuesInitialTag = ref('')
-const issuesInitialSourceId = ref('')
-
-/** 知识点笔记 Markdown（本地优先，手动同步上传云端） */
-const hubNotesMd = ref('')
-
-type HubNotesCloudState = 'local' | 'dirty' | 'syncing' | 'synced' | 'error'
-const hubNotesCloud = ref<{ status: HubNotesCloudState; detail?: string }>({
-  status: 'local',
-})
-
-/** 服务器返回的上一版保存时间（ISO） */
-const hubNotesLastServerAt = ref('')
-
-function applyHubNoteSavedMeta(r: { updated_at?: string }) {
-  const u = (r.updated_at ?? '').trim()
-  if (u) hubNotesLastServerAt.value = u
-}
-
-function formatHubSavedAt(iso: string): string {
-  return formatCacheTime(iso)
-}
 
 const syncStatusHint = computed(() => {
   if (syncBusy.value) return '正在与云端同步…'
-  const parts: string[] = ['本地优先']
+  const parts: string[] = ['题目自动同步']
   const synced = formatCacheTime(lastSyncAt.value)
-  if (synced) parts.push(`上次同步 ${synced}`)
+  if (synced) parts.push(`上次全量同步 ${synced}`)
   if (dirtyNoteCount.value > 0) parts.push(`${dirtyNoteCount.value} 篇笔记待上传`)
   return parts.join(' · ')
 })
-
-const hubNotesBadgeText = computed(() => {
-  const st = hubNotesCloud.value.status
-  if (st === 'syncing') return '同步中…'
-  if (st === 'error') return '同步失败'
-  if (st === 'dirty') return '有改动 · 待同步'
-  if (st === 'synced') return '已与云端一致'
-  return '仅本地缓存'
-})
-
-const hubNotesBadgeClass = computed(() => {
-  const st = hubNotesCloud.value.status
-  return {
-    'hub-notes-badge': true,
-    'hub-notes-badge--loading': st === 'local',
-    'hub-notes-badge--saving': st === 'syncing',
-    'hub-notes-badge--error': st === 'error',
-    'hub-notes-badge--pending': st === 'dirty',
-    'hub-notes-badge--ok': st === 'synced',
-  }
-})
-
-const hubNotesSubHint = computed(() => {
-  const st = hubNotesCloud.value.status
-  if (st === 'error') {
-    return hubNotesCloud.value.detail || '同步失败，请点顶栏「同步」重试。'
-  }
-  if (st === 'dirty') {
-    return '改动已写入本地；点顶栏「同步」上传到账号。'
-  }
-  if (st === 'synced') {
-    const saved = formatHubSavedAt(hubNotesLastServerAt.value)
-    return saved
-      ? `云端记录：${saved}（换设备需先同步）`
-      : '已与云端对齐。'
-  }
-  return '当前为本地缓存；编辑后点顶栏「同步」上传，并从云端拉取最新题目与统计。'
-})
-
-/** 「笔记」标签上的小点 */
-const hubNotesTabMarkerClass = computed(() => {
-  const st = hubNotesCloud.value.status
-  if (st === 'error') return 'hub-tab-marker hub-tab-marker--error'
-  if (st === 'dirty' || st === 'syncing') {
-    return 'hub-tab-marker hub-tab-marker--pending'
-  }
-  return ''
-})
-
-function flushHubNotesToNode(nodeId: string) {
-  writeNoteLocal(nodeId, hubNotesMd.value)
-}
-
-function applyHubNotesFromRemote(md: string) {
-  hubNotesMd.value = md
-}
-
-function onNotesInput(md: string) {
-  hubNotesMd.value = md
-  saveNoteLocally()
-}
-
-function saveNoteLocally() {
-  const nid = selectedNodeId.value
-  const prev = readNoteLocal(nid)
-  if (prev === hubNotesMd.value) return
-  flushHubNotesToNode(nid)
-  markNoteDirty(nid)
-  refreshDirtyCount()
-  hubNotesCloud.value = { status: 'dirty' }
-}
-
-function loadNoteForNode(id: string, prev?: string) {
-  if (prev !== undefined) {
-    flushHubNotesToNode(prev)
-  }
-  applyHubNotesFromRemote(readNoteLocal(id))
-  hubNotesCloud.value = isNoteDirty(id) ? { status: 'dirty' } : { status: 'local' }
-  if (!isNoteDirty(id)) hubNotesLastServerAt.value = ''
-}
-
-watch(
-  () => selectedNodeId.value,
-  (id, prev) => {
-    loadNoteForNode(id, prev)
-  },
-  { immediate: true },
-)
 
 async function manualSync() {
   if (syncBusy.value) return
   syncBusy.value = true
   listError.value = null
   const nodeId = selectedNodeId.value
-  hubNotesCloud.value = { status: 'syncing' }
   try {
-    flushHubNotesToNode(nodeId)
-
     for (const nid of listDirtyNoteIds()) {
       const md = readNoteLocal(nid)
-      const r = await shenlunApi.putHubNote(nid, md)
+      await shenlunApi.putHubNote(nid, md)
       clearNoteDirty(nid)
-      if (nid === nodeId) applyHubNoteSavedMeta(r)
     }
     refreshDirtyCount()
 
@@ -292,43 +164,29 @@ async function manualSync() {
     writeSourcesCache(nodeId, sourcesRes.items)
     writeIssueStatsCache(nodeId, statsRes)
     items.value = sourcesRes.items
-    listCacheEmpty.value = false
     issueStats.value = statsRes
-
-    if (!isNoteDirty(nodeId)) {
-      const remote = await shenlunApi.getHubNote(nodeId)
-      applyHubNotesFromRemote(remote.body_md ?? '')
-      writeNoteLocal(nodeId, remote.body_md ?? '')
-      applyHubNoteSavedMeta(remote)
-    }
 
     const now = new Date().toISOString()
     writeCacheMeta({ lastManualSyncAt: now })
     lastSyncAt.value = now
-    hubNotesCloud.value = isNoteDirty(nodeId) ? { status: 'dirty' } : { status: 'synced' }
-
-    if (hubMainSection.value === 'issues') {
-      void issueFeedRef.value?.reload?.()
-    }
   } catch (e) {
     listError.value = (e as Error).message
-    hubNotesCloud.value = { status: 'error', detail: (e as Error).message }
   } finally {
     syncBusy.value = false
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   savePortalLastModule('shenlun')
   hydrateKnowledgeTreeFromCache()
   refreshDirtyCount()
-  if (String(route.query.tab || '') === 'issues') {
-    goIssuesTab('', '')
+  try {
+    const treeRes = await shenlunApi.getKnowledgeTree()
+    customNodes.value = treeRes.custom_nodes ?? []
+    writeKnowledgeTreeCache(customNodes.value)
+  } catch {
+    /* 保留本地知识树缓存 */
   }
-})
-
-onBeforeUnmount(() => {
-  flushHubNotesToNode(selectedNodeId.value)
 })
 
 const copyBlinkId = ref<string | null>(null)
@@ -356,20 +214,19 @@ async function copySourceProblem(row: SourceSummary, ev?: Event) {
   }
 }
 
-watch(
-  () => isNoteOnlySelected.value,
-  (noteOnly) => {
-    if (noteOnly && hubMainSection.value !== 'notes') {
-      hubMainSection.value = 'notes'
-    }
-  },
-)
+function onTopicTagClick(tag: string, _sourceId: string, ev: Event) {
+  ev.preventDefault()
+  ev.stopPropagation()
+  topicIssueTagFilter.value = topicIssueTagFilter.value === tag ? '' : tag
+}
 
-watch(hubMainSection, (s) => {
-  if (s === 'issues') {
-    void issueFeedRef.value?.reload?.()
-  }
-})
+function onStatsTagUpdate(tag: string) {
+  topicIssueTagFilter.value = tag
+}
+
+function onStatsViewAll() {
+  topicListFilter.value = 'has_issues'
+}
 
 const expanded = ref<Set<string>>(
   new Set(SL_TREE.map((n) => n.id)),
@@ -380,12 +237,42 @@ function hasChildren(n: ShenlunTreeNode): boolean {
 }
 
 function applyListFromCache(nodeId: string) {
-  listError.value = null
   const sourcesCached = readSourcesCache(nodeId)
   items.value = sourcesCached?.items ?? []
-  listCacheEmpty.value = !sourcesCached
   const statsCached = readIssueStatsCache(nodeId)
   issueStats.value = statsCached?.stats ?? null
+}
+
+async function refreshListFromServer(nodeId: string) {
+  const [sourcesRes, statsRes] = await Promise.all([
+    shenlunApi.listSources(nodeId, ''),
+    shenlunApi.getIssueStats(nodeId).catch(() => null),
+  ])
+  writeSourcesCache(nodeId, sourcesRes.items)
+  items.value = sourcesRes.items
+  if (statsRes) {
+    writeIssueStatsCache(nodeId, statsRes)
+    issueStats.value = statsRes
+  }
+}
+
+let listLoadSeq = 0
+
+async function loadTopicList(nodeId: string) {
+  applyListFromCache(nodeId)
+  const seq = ++listLoadSeq
+  listLoading.value = true
+  listError.value = null
+  try {
+    await refreshListFromServer(nodeId)
+  } catch (e) {
+    if (seq === listLoadSeq) {
+      listError.value = (e as Error).message
+      if (!items.value.length) applyListFromCache(nodeId)
+    }
+  } finally {
+    if (seq === listLoadSeq) listLoading.value = false
+  }
 }
 
 const filteredItems = computed(() => {
@@ -412,29 +299,19 @@ const filteredItems = computed(() => {
   return rows
 })
 
-function goIssuesTab(tag = '', sourceId = '') {
-  issuesInitialTag.value = tag
-  issuesInitialSourceId.value = sourceId
-  hubMainSection.value = 'issues'
-}
-
-function onTopicTagClick(tag: string, sourceId: string, ev: Event) {
-  ev.preventDefault()
-  ev.stopPropagation()
-  goIssuesTab(tag, sourceId)
-}
-
-function onStatsTagUpdate(tag: string) {
-  topicIssueTagFilter.value = tag
-}
-
-function onStatsViewAll() {
-  goIssuesTab(topicIssueTagFilter.value, '')
-}
-
 watch(
-  () => selectedNodeId.value,
-  (nodeId) => applyListFromCache(nodeId),
+  () => [route.name, selectedNodeId.value, route.query.saved] as const,
+  async ([name, nodeId, saved]) => {
+    if (name !== 'ShenlunHub') return
+    if (saved === '1') {
+      await loadTopicList(nodeId)
+      const q = { ...route.query }
+      delete q.saved
+      void router.replace({ name: 'ShenlunHub', query: q })
+      return
+    }
+    void loadTopicList(nodeId)
+  },
   { immediate: true },
 )
 
@@ -454,15 +331,7 @@ async function confirmDelete(row: SourceSummary, ev: Event) {
   deletingId.value = row.id
   try {
     await shenlunApi.deleteSource(row.id)
-    const cached = readSourcesCache(selectedNodeId.value)
-    if (cached) {
-      writeSourcesCache(
-        selectedNodeId.value,
-        cached.items.filter((i) => i.id !== row.id),
-      )
-      listCacheEmpty.value = cached.items.length <= 1
-    }
-    applyListFromCache(selectedNodeId.value)
+    await loadTopicList(selectedNodeId.value)
   } catch {
     alert('删除失败')
   } finally {
@@ -494,10 +363,10 @@ function goNewPractice() {
 
 function openSource(row: SourceSummary) {
   void router.push({
-    name: 'ShenlunWorkbench',
+    name: 'ShenlunSourceDetail',
+    params: { sourceId: row.id },
     query: {
       node: nodeIdToRouteQuery(row.node_id || selectedNodeId.value),
-      source: row.id,
     },
   })
 }
@@ -560,7 +429,7 @@ function statusLabel(row: SourceSummary): string {
     <header class="hub-header">
       <div>
         <h1 class="hub-title">申论工作台</h1>
-        <p class="hub-sub">本地优先展示；点「同步」与云端交换数据。</p>
+        <p class="hub-sub">题目自动与云端同步，无需手动点「同步」才能查看。</p>
         <p class="hub-sync-hint">{{ syncStatusHint }}</p>
       </div>
       <nav class="hub-nav hub-nav-wrap">
@@ -681,64 +550,16 @@ function statusLabel(row: SourceSummary): string {
           </button>
         </div>
 
-        <div class="hub-seg-tabs" role="tablist">
-          <button
-            v-if="!isNoteOnlySelected"
-            type="button"
-            class="hub-tab"
-            :class="{ active: hubMainSection === 'topics' }"
-            role="tab"
-            :aria-selected="hubMainSection === 'topics'"
-            @click="hubMainSection = 'topics'"
-          >
-            题目
-          </button>
-          <button
-            type="button"
-            class="hub-tab hub-tab--with-marker"
-            :class="{ active: hubMainSection === 'notes' }"
-            role="tab"
-            :aria-selected="hubMainSection === 'notes'"
-            @click="hubMainSection = 'notes'"
-          >
-            笔记
-            <span
-              v-if="hubNotesTabMarkerClass"
-              class="hub-tab-marker-wrap"
-              title="笔记本同步状态提醒"
-              aria-hidden="true"
-            >
-              <span class="hub-tab-marker-ring">
-                <span :class="hubNotesTabMarkerClass" />
-              </span>
-            </span>
-          </button>
-          <button
-            v-if="!isNoteOnlySelected"
-            type="button"
-            class="hub-tab"
-            :class="{ active: hubMainSection === 'issues' }"
-            role="tab"
-            :aria-selected="hubMainSection === 'issues'"
-            @click="goIssuesTab('', '')"
-          >
-            复盘问题
-            <span v-if="issueStats && issueStats.total_entries > 0" class="hub-tab-count">
-              {{ issueStats.total_entries }}
-            </span>
-          </button>
-        </div>
-
         <p v-if="isNoteOnlySelected" class="hub-note-only-hint">
-          本子节点仅用于 Markdown 笔记，不支持题目与复盘。
+          本子节点仅用于 Markdown 笔记，当前页面仅展示题目列表。
         </p>
 
-        <template v-if="!isNoteOnlySelected && hubMainSection === 'topics'">
+        <template v-if="!isNoteOnlySelected">
           <IssueStatsBar
             :stats="issueStats"
             :node-title="selectedNodeTitle"
             :active-tag="topicIssueTagFilter"
-            :loading="syncBusy"
+            :loading="listLoading || syncBusy"
             @update:active-tag="onStatsTagUpdate"
             @view-all="onStatsViewAll"
           />
@@ -756,16 +577,15 @@ function statusLabel(row: SourceSummary): string {
               <option value="has_issues">含弱点标签</option>
             </select>
           </div>
-          <p v-if="syncBusy" class="hub-muted">正在同步云端数据…</p>
-          <p v-else-if="listError" class="hub-error">同步失败：{{ listError }}</p>
+          <p v-if="listLoading && !items.length" class="hub-muted">正在加载题目…</p>
+          <p v-else-if="syncBusy" class="hub-muted">正在同步云端数据…</p>
+          <p v-else-if="listError" class="hub-error">加载失败：{{ listError }}</p>
           <ul v-else class="hub-list">
             <li v-if="!filteredItems.length" class="hub-empty">
               {{
-                listCacheEmpty
-                  ? '暂无本地题目缓存，请点击顶栏「同步」从云端拉取。'
-                  : items.length && filteredItems.length !== items.length
-                    ? '没有符合筛选条件的题目。'
-                    : '该知识点下还没有练习记录，可新建或先同步云端。'
+                items.length && filteredItems.length !== items.length
+                  ? '没有符合筛选条件的题目。'
+                  : '该知识点下还没有题目，可点击「新建练习」录入。'
               }}
             </li>
             <li v-for="row in filteredItems" :key="row.id" class="hub-row" @click="openSource(row)">
@@ -810,44 +630,6 @@ function statusLabel(row: SourceSummary): string {
             </li>
           </ul>
         </template>
-
-        <div v-if="!isNoteOnlySelected && hubMainSection === 'issues'" class="hub-issues-pane">
-          <IssueFeedPanel
-            ref="issueFeedRef"
-            :node-id="selectedNodeId"
-            :initial-tag="issuesInitialTag"
-            :initial-source-id="issuesInitialSourceId"
-          />
-        </div>
-
-        <div v-show="hubMainSection === 'notes'" class="hub-notes-pane">
-          <div
-            class="hub-notes-savebar"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            <div class="hub-notes-savebar-top">
-              <span :class="hubNotesBadgeClass">{{ hubNotesBadgeText }}</span>
-              <button
-                v-if="hubNotesCloud.status === 'error' || hubNotesCloud.status === 'dirty'"
-                type="button"
-                class="hub-notes-retry"
-                :disabled="syncBusy"
-                @click="manualSync"
-              >
-                立即同步
-              </button>
-            </div>
-            <p v-if="hubNotesSubHint" class="hub-notes-savebar-sub">{{ hubNotesSubHint }}</p>
-          </div>
-          <ShenlunHubNotesEditor
-            v-if="hubMainSection === 'notes' || isNoteOnlySelected"
-            :key="selectedNodeId"
-            :model-value="hubNotesMd"
-            @update:model-value="onNotesInput"
-          />
-        </div>
       </main>
     </div>
   </div>
@@ -1208,91 +990,6 @@ function statusLabel(row: SourceSummary): string {
   margin-bottom: 18px;
 }
 
-.hub-seg-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 16px;
-  padding: 3px;
-  background: #f3f4f6;
-  border-radius: 8px;
-  width: fit-content;
-}
-
-.hub-tab {
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  color: #6b7280;
-  padding: 7px 16px;
-  border-radius: 6px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.hub-tab:hover {
-  color: #374151;
-}
-
-.hub-tab.active {
-  background: #fff;
-  color: #1d4ed8;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-}
-
-.hub-tab--with-marker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.hub-tab-marker-wrap {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 2px;
-}
-
-.hub-tab-marker-ring {
-  display: flex;
-  width: 14px;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
-}
-
-.hub-tab-marker {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.hub-tab-marker--pending {
-  background: #f59e0b;
-  box-shadow: 0 0 0 2px rgb(251 191 36 / 0.4);
-  animation: hubNotesDotPulse 1.15s ease-in-out infinite;
-}
-
-.hub-tab-marker--error {
-  background: #ef4444;
-  box-shadow: 0 0 0 2px rgb(252 165 165 / 0.55);
-}
-
-.hub-tab-count {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #fee2e2;
-  color: #b91c1c;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.hub-issues-pane {
-  margin-top: 4px;
-  min-width: 0;
-}
-
 .hub-row-tags {
   display: flex;
   flex-wrap: wrap;
@@ -1304,109 +1001,6 @@ function statusLabel(row: SourceSummary): string {
 .hub-row-tags-more {
   font-size: 11px;
   color: #6b7280;
-}
-
-@keyframes hubNotesDotPulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.08);
-    opacity: 0.85;
-  }
-}
-
-.hub-notes-pane {
-  margin-top: 4px;
-  min-width: 0;
-}
-
-.hub-notes-savebar {
-  border: 1px solid #bfdbfe;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  box-shadow: 0 1px 3px rgb(37 99 235 / 0.06);
-}
-
-.hub-notes-savebar-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.hub-notes-badge {
-  font-size: 13px;
-  font-weight: 700;
-  padding: 5px 12px;
-  border-radius: 999px;
-  letter-spacing: 0.02em;
-}
-
-.hub-notes-badge--loading {
-  background: #e5e7eb;
-  color: #374151;
-}
-
-.hub-notes-badge--saving {
-  background: #dbeafe;
-  color: #1e40af;
-  animation: hubNotesBadgeGlow 1.1s ease-in-out infinite;
-}
-
-.hub-notes-badge--pending {
-  background: rgb(254 243 199);
-  color: #b45309;
-  border: 1px solid rgb(251 191 36);
-}
-
-.hub-notes-badge--ok {
-  background: rgb(209 250 229);
-  color: #047857;
-  border: 1px solid rgb(110 231 183);
-}
-
-.hub-notes-badge--error {
-  background: rgb(254 226 226);
-  color: #b91c1c;
-  border: 1px solid rgb(248 113 113);
-}
-
-@keyframes hubNotesBadgeGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgb(59 130 246 / 0.25);
-  }
-  50% {
-    box-shadow: 0 0 0 6px rgb(59 130 246 / 0);
-  }
-}
-
-.hub-notes-savebar-sub {
-  margin: 10px 0 0;
-  padding: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #4b5563;
-}
-
-.hub-notes-retry {
-  font-size: 12px;
-  font-weight: 700;
-  color: #1d4ed8;
-  background: #fff;
-  border: 1px solid #93c5fd;
-  border-radius: 8px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.hub-notes-retry:hover {
-  background: #eff6ff;
 }
 
 .hub-toolbar {

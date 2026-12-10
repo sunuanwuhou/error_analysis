@@ -161,6 +161,11 @@ function setCurrentKnowledgeNode(nodeId, opts) {
   const options = opts || {};
   if (!nodeId) return;
   const resolvedId = resolveKnowledgeDisplayNodeId(nodeId);
+  if (resolvedId !== selectedKnowledgeNodeId) {
+    if (typeof flushKnowledgeNoteDraftFromDom === 'function') {
+      flushKnowledgeNoteDraftFromDom();
+    }
+  }
   if (options.expandPath !== false) {
     expandKnowledgePath(resolvedId);
   }

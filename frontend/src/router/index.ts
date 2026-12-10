@@ -16,8 +16,8 @@ const ROUTE_MODULE: Record<string, PortalModuleKey> = {
   XingceBankDrill: 'xingce_bank_drill',
   XingceBankDrillExport: 'xingce_bank_drill',
   ShenlunHub: 'shenlun',
+  ShenlunSourceDetail: 'shenlun',
   ShenlunWorkbench: 'shenlun',
-  ShenlunResult: 'shenlun',
   InterviewWorkspace: 'interview',
 }
 
@@ -70,13 +70,13 @@ const router = createRouter({
           component: routePlaceholder,
         },
         {
-          path: 'shenlun/workbench',
-          name: 'ShenlunWorkbench',
+          path: 'shenlun/source/:sourceId',
+          name: 'ShenlunSourceDetail',
           component: routePlaceholder,
         },
         {
-          path: 'shenlun/result/:attemptId',
-          name: 'ShenlunResult',
+          path: 'shenlun/workbench',
+          name: 'ShenlunWorkbench',
           component: routePlaceholder,
         },
         {

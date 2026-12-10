@@ -101,7 +101,7 @@ function renderKnowledgeNotesView() {
           <div class="note-split-label">编辑
             <button onclick="saveNoteTypeContent();noteEditing=false;renderNotesByType()" style="float:right;background:#52c41a;color:#fff;border:none;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:12px">完成</button>
           </div>
-          <textarea id="noteTypeTextarea" class="note-md-textarea" placeholder="# 规则总结&#10;## 易错点&#10;- ...&#10;&#10;## 行动建议&#10;- ..." oninput="liveNotePreview();scheduleKnowledgeNoteAutoPersist()">${escapeHtml(note.content || '')}</textarea>
+          <textarea id="noteTypeTextarea" class="note-md-textarea" placeholder="# 规则总结&#10;## 易错点&#10;- ...&#10;&#10;## 行动建议&#10;- ..." oninput="liveNotePreview();scheduleKnowledgeNoteAutoPersist()" onblur="flushKnowledgeNoteDraftFromDom()">${escapeHtml(note.content || '')}</textarea>
           <div class="note-btn-bar">
             <div class="table-picker-wrap">
               <button class="btn btn-secondary btn-sm" type="button" id="tablePickerBtn" onclick="toggleTablePicker()">+ 表格</button>
@@ -254,7 +254,7 @@ function renderKnowledgeNotesViewV2() {
               </div>
             </div>
           </div>
-          <textarea id="noteTypeTextarea" class="note-md-textarea" placeholder="# 规则总结&#10;## 易错点&#10;- ...&#10;&#10;## 行动建议&#10;- ..." oninput="liveNotePreview();scheduleKnowledgeNoteAutoPersist()">${escapeHtml(noteContent)}</textarea>
+          <textarea id="noteTypeTextarea" class="note-md-textarea" placeholder="# 规则总结&#10;## 易错点&#10;- ...&#10;&#10;## 行动建议&#10;- ..." oninput="liveNotePreview();scheduleKnowledgeNoteAutoPersist()" onblur="flushKnowledgeNoteDraftFromDom()">${escapeHtml(noteContent)}</textarea>
           <div class="note-btn-bar">
             <button class="btn btn-primary btn-sm" onclick="saveNoteTypeContent()">保存</button>
             <button class="btn btn-secondary btn-sm" onclick="selectedKnowledgeNodeId='${currentNode.id}';addKnowledgeLeafUnderSelected()">+ 新建下级</button>

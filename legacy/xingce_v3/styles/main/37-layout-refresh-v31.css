@@ -137,6 +137,44 @@ body{
 .knowledge-workspace-node-actions{
   margin-top:2px;
 }
+.knowledge-note-copy-wrap{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+}
+.knowledge-note-copy-menu{
+  position:absolute;
+  top:calc(100% + 4px);
+  left:0;
+  z-index:40;
+  min-width:148px;
+  padding:4px;
+  border:1px solid #e2e8f0;
+  border-radius:10px;
+  background:#fff;
+  box-shadow:0 8px 24px rgba(15,23,42,.12);
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.knowledge-note-copy-menu[hidden]{
+  display:none !important;
+}
+.knowledge-note-copy-menu button{
+  appearance:none;
+  border:0;
+  background:transparent;
+  text-align:left;
+  padding:8px 10px;
+  border-radius:8px;
+  font-size:13px;
+  color:#334155;
+  cursor:pointer;
+}
+.knowledge-note-copy-menu button:hover{
+  background:#f8fafc;
+  color:#0f172a;
+}
 .knowledge-workspace-shell-actions{
   padding-top:28px;
 }

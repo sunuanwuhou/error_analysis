@@ -174,6 +174,7 @@ async function loadKnowledgeState() {
     await persistKnowledgeNotesOnlyNow();
   }
   restoreSelectedKnowledgeNodeId();
+  restoreKnowledgeNoteDraftFromLocalStorage();
 }
 
 function getKnowledgeRootNodesForSync() {
@@ -315,34 +316,7 @@ function restoreSelectedKnowledgeNodeId() {
   return false;
 }
 
-function flushKnowledgeNoteDraftFromDom() {
-  const ta = document.getElementById('noteTypeTextarea');
-  if (!ta || !selectedKnowledgeNodeId) return false;
-  const node = typeof getKnowledgeNodeById === 'function'
-    ? getKnowledgeNodeById(selectedKnowledgeNodeId)
-    : null;
-  if (!node) return false;
-  const next = String(ta.value || '');
-  const prev = String(node.contentMd || '');
-  if (next === prev) return false;
-  node.contentMd = next;
-  node.updatedAt = new Date().toISOString();
-  syncKnowledgeNotesFromTreeSafe();
-  persistKnowledgeStateNow();
-  rememberSelectedKnowledgeNodeId(node.id);
-  return true;
-}
-
-let knowledgeNoteAutoPersistTimer = null;
-function scheduleKnowledgeNoteAutoPersist() {
-  if (knowledgeNoteAutoPersistTimer) clearTimeout(knowledgeNoteAutoPersistTimer);
-  knowledgeNoteAutoPersistTimer = setTimeout(() => {
-    knowledgeNoteAutoPersistTimer = null;
-    flushKnowledgeNoteDraftFromDom();
-  }, 900);
-}
-
-async function persistKnowledgeStateNow() {
+async function shouldBlockEmptyKnowledgeOverwrite() {
   ensureKnowledgeNotesHydratedIntoTree();
   syncKnowledgeNotesFromTreeSafe();
   if (!knowledgeStateHasNoteContent(knowledgeTree, knowledgeNotes)) {
@@ -358,9 +332,179 @@ async function persistKnowledgeStateNow() {
     try { storedNotes = JSON.parse(await DB.get(KEY_KNOWLEDGE_NOTES) || '{}') || {}; }
     catch (e) { storedNotes = {}; }
     if (knowledgeStateHasNoteContent(storedTree, storedNotes)) {
-      console.warn('[persistKnowledgeStateNow] blocked empty overwrite of stored knowledge notes');
-      return;
+      return true;
     }
+  }
+  return false;
+}
+
+function applyKnowledgeNoteDraftFromDom() {
+  const ta = document.getElementById('noteTypeTextarea');
+  if (!ta || !selectedKnowledgeNodeId) return false;
+  const node = typeof getKnowledgeNodeById === 'function'
+    ? getKnowledgeNodeById(selectedKnowledgeNodeId)
+    : null;
+  if (!node) return false;
+  const next = String(ta.value || '');
+  const prev = String(node.contentMd || '');
+  if (next === prev) return false;
+  node.contentMd = next;
+  node.updatedAt = new Date().toISOString();
+  rememberSelectedKnowledgeNodeId(node.id);
+  return true;
+}
+
+function saveKnowledgeNoteDraftToLocalStorage() {
+  const ta = document.getElementById('noteTypeTextarea');
+  if (!ta || !selectedKnowledgeNodeId) return;
+  const content = String(ta.value || '');
+  if (!content.trim()) return;
+  try {
+    localStorage.setItem(UI_KEY_KNOWLEDGE_NOTE_DRAFT, JSON.stringify({
+      nodeId: String(selectedKnowledgeNodeId),
+      content,
+      updatedAt: new Date().toISOString(),
+    }));
+  } catch (e) {
+    console.warn('[saveKnowledgeNoteDraftToLocalStorage] failed', e);
+  }
+}
+
+function clearKnowledgeNoteDraftFromLocalStorage() {
+  try {
+    localStorage.removeItem(UI_KEY_KNOWLEDGE_NOTE_DRAFT);
+  } catch (e) {}
+}
+
+function finalizeKnowledgeNotePersist() {
+  syncKnowledgeNotesFromTreeSafe();
+  persistKnowledgeStateNow().catch((e) => {
+    console.warn('[finalizeKnowledgeNotePersist] persist failed', e);
+  });
+  if (typeof syncWorkspaceOpsFromSnapshot === 'function') {
+    const changed = syncWorkspaceOpsFromSnapshot();
+    if (changed && typeof markIncrementalWorkspaceChange === 'function') {
+      markIncrementalWorkspaceChange();
+    }
+  }
+  scheduleKnowledgeNoteSyncPush();
+  clearKnowledgeNoteDraftFromLocalStorage();
+}
+
+function flushKnowledgeNoteDraftFromDom() {
+  const changed = applyKnowledgeNoteDraftFromDom();
+  if (changed) finalizeKnowledgeNotePersist();
+  return changed;
+}
+
+async function persistKnowledgeNoteDraftNow(opts) {
+  opts = opts || {};
+  let changed = false;
+  if (opts.fromDom !== false) {
+    changed = applyKnowledgeNoteDraftFromDom();
+  }
+  if (!changed && !opts.force) return false;
+  finalizeKnowledgeNotePersist();
+  return true;
+}
+
+function restoreKnowledgeNoteDraftFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(UI_KEY_KNOWLEDGE_NOTE_DRAFT);
+    if (!raw) return false;
+    const draft = JSON.parse(raw);
+    if (!draft || !draft.nodeId) {
+      clearKnowledgeNoteDraftFromLocalStorage();
+      return false;
+    }
+    const node = typeof getKnowledgeNodeById === 'function'
+      ? getKnowledgeNodeById(String(draft.nodeId))
+      : null;
+    if (!node) {
+      clearKnowledgeNoteDraftFromLocalStorage();
+      return false;
+    }
+    const draftContent = String(draft.content || '').trim();
+    if (!draftContent) {
+      clearKnowledgeNoteDraftFromLocalStorage();
+      return false;
+    }
+    const nodeContent = String(node.contentMd || '').trim();
+    const draftUpdated = String(draft.updatedAt || '');
+    const nodeUpdated = String(node.updatedAt || '');
+    if (!nodeContent || draftUpdated >= nodeUpdated) {
+      node.contentMd = draft.content;
+      node.updatedAt = draft.updatedAt || new Date().toISOString();
+      selectedKnowledgeNodeId = String(draft.nodeId);
+      rememberSelectedKnowledgeNodeId(node.id);
+      finalizeKnowledgeNotePersist();
+    }
+    clearKnowledgeNoteDraftFromLocalStorage();
+    return true;
+  } catch (e) {
+    console.warn('[restoreKnowledgeNoteDraftFromLocalStorage] failed', e);
+    return false;
+  }
+}
+
+let knowledgeNoteAutoPersistTimer = null;
+const KNOWLEDGE_NOTE_AUTO_PERSIST_MS = 300;
+function scheduleKnowledgeNoteAutoPersist() {
+  if (knowledgeNoteAutoPersistTimer) clearTimeout(knowledgeNoteAutoPersistTimer);
+  knowledgeNoteAutoPersistTimer = setTimeout(() => {
+    knowledgeNoteAutoPersistTimer = null;
+    flushKnowledgeNoteDraftFromDom();
+  }, KNOWLEDGE_NOTE_AUTO_PERSIST_MS);
+}
+
+let knowledgeNoteSyncPushTimer = null;
+const KNOWLEDGE_NOTE_SYNC_PUSH_DELAY_MS = 1500;
+function scheduleKnowledgeNoteSyncPush() {
+  if (knowledgeNoteSyncPushTimer) clearTimeout(knowledgeNoteSyncPushTimer);
+  knowledgeNoteSyncPushTimer = setTimeout(() => {
+    knowledgeNoteSyncPushTimer = null;
+    if (!cloudUser) return;
+    let pending = [];
+    try {
+      pending = typeof getPendingOps === 'function' ? getPendingOps() : [];
+    } catch (e) {
+      pending = [];
+    }
+    const hasKnowledgeOps = pending.some((op) => {
+      if (typeof getSyncEntityBase !== 'function') return false;
+      return getSyncEntityBase(op.op_type) === 'knowledge_node';
+    });
+    if (!hasKnowledgeOps) return;
+    if (typeof syncWithServer === 'function') {
+      syncWithServer({ pushOnly: true }).catch((e) => {
+        console.warn('[scheduleKnowledgeNoteSyncPush] failed', e);
+      });
+    }
+  }, KNOWLEDGE_NOTE_SYNC_PUSH_DELAY_MS);
+}
+
+async function maybePullKnowledgeNotesOnStartup() {
+  if (!cloudUser) return;
+  if (knowledgeStateHasNoteContent(knowledgeTree, knowledgeNotes)) return;
+  let storedTree = null;
+  let storedNotes = {};
+  try { storedTree = JSON.parse(await DB.get(KEY_KNOWLEDGE_TREE) || 'null'); }
+  catch (e) { storedTree = null; }
+  try { storedNotes = JSON.parse(await DB.get(KEY_KNOWLEDGE_NOTES) || '{}') || {}; }
+  catch (e) { storedNotes = {}; }
+  if (knowledgeStateHasNoteContent(storedTree, storedNotes)) return;
+  if (typeof syncWithServer !== 'function') return;
+  try {
+    await syncWithServer({ pullOnly: true, forcePull: true });
+  } catch (e) {
+    console.warn('[maybePullKnowledgeNotesOnStartup] failed', e);
+  }
+}
+
+async function persistKnowledgeStateNow() {
+  if (await shouldBlockEmptyKnowledgeOverwrite()) {
+    console.warn('[persistKnowledgeStateNow] blocked empty overwrite of stored knowledge notes');
+    return;
   }
   if (typeof cancelPendingPersist === 'function') {
     cancelPendingPersist(KEY_KNOWLEDGE_TREE);
@@ -382,6 +526,11 @@ if (typeof window !== 'undefined') {
   window.flushKnowledgeNoteDraftFromDom = flushKnowledgeNoteDraftFromDom;
   window.scheduleKnowledgeNoteAutoPersist = scheduleKnowledgeNoteAutoPersist;
   window.persistKnowledgeStateNow = persistKnowledgeStateNow;
+  window.persistKnowledgeNoteDraftNow = persistKnowledgeNoteDraftNow;
+  window.finalizeKnowledgeNotePersist = finalizeKnowledgeNotePersist;
+  window.saveKnowledgeNoteDraftToLocalStorage = saveKnowledgeNoteDraftToLocalStorage;
+  window.restoreKnowledgeNoteDraftFromLocalStorage = restoreKnowledgeNoteDraftFromLocalStorage;
+  window.maybePullKnowledgeNotesOnStartup = maybePullKnowledgeNotesOnStartup;
 }
 
 function ensureKnowledgeStateBootstrap(opts) {
@@ -400,6 +549,10 @@ if (typeof ensureKnowledgeState !== 'function') {
 }
 
 async function persistKnowledgeWorkspaceNow() {
+  if (await shouldBlockEmptyKnowledgeOverwrite()) {
+    console.warn('[persistKnowledgeWorkspaceNow] blocked empty overwrite of stored knowledge notes');
+    return;
+  }
   ensureKnowledgeNotesHydratedIntoTree();
   syncKnowledgeNotesFromTreeSafe();
   const keys = [KEY_KNOWLEDGE_TREE, KEY_KNOWLEDGE_NOTES, KEY_NOTES_BY_TYPE, KEY_NOTE_IMAGES];

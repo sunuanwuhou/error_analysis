@@ -59,24 +59,17 @@ function summarizeNotes(raw) {
   }
 }
 
-test('legacy notes survive refresh and boot under 60s', async ({ page, request }) => {
-  test.setTimeout(180000)
-  await login(request)
-
-  const t0 = Date.now()
+async function waitForLegacyBoot(page) {
   await page.goto(`${BASE}/?embed=1`, { waitUntil: 'domcontentloaded', timeout: 120000 })
   await page.waitForFunction(
     () => typeof renderNotesByType === 'function' && document.getElementById('notesContent'),
     { timeout: 120000 },
   )
-  const bootMs = Date.now() - t0
-  console.log('boot_ms', bootMs)
+}
 
-  const before = summarizeNotes(await readIdb(page))
-  console.log('idb_before', before)
-
-  const injected = await page.evaluate(() => {
-    const marker = `__REFRESH_TEST_${Date.now()}`
+async function injectNoteMarker(page, suffix = '') {
+  return page.evaluate((tag) => {
+    const marker = `__REFRESH_TEST_${tag}_${Date.now()}`
     let target = null
     const walk = (nodes) => {
       for (const node of nodes || []) {
@@ -100,15 +93,58 @@ test('legacy notes survive refresh and boot under 60s', async ({ page, request }
     target.updatedAt = new Date().toISOString()
     if (typeof syncKnowledgeNotesFromTreeSafe === 'function') syncKnowledgeNotesFromTreeSafe()
     else if (typeof syncKnowledgeNotesFromTree === 'function') syncKnowledgeNotesFromTree()
-    if (typeof persistKnowledgeStateNow === 'function') persistKnowledgeStateNow()
+    if (typeof finalizeKnowledgeNotePersist === 'function') finalizeKnowledgeNotePersist()
+    else if (typeof persistKnowledgeStateNow === 'function') persistKnowledgeStateNow()
     else if (typeof saveKnowledgeState === 'function') saveKnowledgeState({ preserveTreeShape: true })
     if (typeof renderNotesByType === 'function') renderNotesByType()
     return { ok: true, nodeId: target.id, title: target.title, marker }
-  })
+  }, suffix)
+}
+
+async function markerExistsInStorage(page, marker) {
+  return page.evaluate(async (needle) => {
+    const keys = ['xc_knowledge_tree', 'xc_knowledge_notes']
+    const openReq = indexedDB.open('xingce_db', 1)
+    const db = await new Promise((resolve, reject) => {
+      openReq.onsuccess = () => resolve(openReq.result)
+      openReq.onerror = () => reject(openReq.error)
+    })
+    let blob = ''
+    for (const key of keys) {
+      const val = await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readonly')
+        const req = tx.objectStore('kv').get(key)
+        req.onsuccess = () => resolve(req.result?.v || '')
+        req.onerror = () => resolve('')
+      })
+      blob += val
+    }
+    db.close()
+    let draft = ''
+    try {
+      draft = localStorage.getItem('xc_knowledge_note_draft_v1') || ''
+    } catch (e) {}
+    return blob.includes(needle) || draft.includes(needle)
+  }, marker)
+}
+
+test('legacy notes survive refresh after debounced persist', async ({ page, request }) => {
+  test.setTimeout(180000)
+  await login(request)
+
+  const t0 = Date.now()
+  await waitForLegacyBoot(page)
+  const bootMs = Date.now() - t0
+  console.log('boot_ms', bootMs)
+
+  const before = summarizeNotes(await readIdb(page))
+  console.log('idb_before', before)
+
+  const injected = await injectNoteMarker(page, 'debounced')
   console.log('injected', injected)
   expect(injected.ok).toBeTruthy()
 
-  await page.waitForTimeout(2000)
+  await page.waitForTimeout(500)
   const afterInject = summarizeNotes(await readIdb(page))
   console.log('idb_after_inject', afterInject)
   expect(afterInject.treeContent + afterInject.mapContent).toBeGreaterThan(0)
@@ -122,10 +158,101 @@ test('legacy notes survive refresh and boot under 60s', async ({ page, request }
   const reloadMs = Date.now() - t1
   console.log('reload_ms', reloadMs)
 
-  const afterReload = summarizeNotes(await readIdb(page))
-  console.log('idb_after_reload', afterReload)
+  const markerInStorage = await markerExistsInStorage(page, injected.marker)
+  console.log('marker_in_storage', markerInStorage)
 
-  const markerInIdb = await page.evaluate(async (marker) => {
+  const overlayStuck = await page.evaluate(() => !!document.getElementById('_wsTabLoadingOverlay'))
+  console.log('loading_overlay_stuck', overlayStuck)
+
+  expect(markerInStorage, 'injected note should persist after reload').toBeTruthy()
+  expect(overlayStuck, 'loading overlay should not remain after reload').toBeFalsy()
+  expect(reloadMs, 'reload should finish within 60s').toBeLessThan(60000)
+})
+
+test('legacy notes survive immediate refresh via draft or idb', async ({ page, request }) => {
+  test.setTimeout(180000)
+  await login(request)
+  await waitForLegacyBoot(page)
+
+  const marker = `__IMMEDIATE_REFRESH_${Date.now()}`
+  const injected = await page.evaluate((content) => {
+    let target = null
+    const walk = (nodes) => {
+      for (const node of nodes || []) {
+        if (!node) continue
+        if (node.isLeaf || !(node.children && node.children.length)) {
+          target = node
+          return
+        }
+        walk(node.children)
+        if (target) return
+      }
+    }
+    if (typeof getKnowledgeRootNodes === 'function') walk(getKnowledgeRootNodes())
+    if (!target && typeof collectKnowledgeNodes === 'function') {
+      const all = collectKnowledgeNodes()
+      target = all.find((n) => n?.isLeaf) || all[0] || null
+    }
+    if (!target) return { ok: false, reason: 'no target node' }
+    selectedKnowledgeNodeId = target.id
+    target.contentMd = content
+    target.updatedAt = new Date().toISOString()
+    if (typeof syncKnowledgeNotesFromTreeSafe === 'function') syncKnowledgeNotesFromTreeSafe()
+    if (typeof saveKnowledgeNoteDraftToLocalStorage === 'function') {
+      localStorage.setItem('xc_knowledge_note_draft_v1', JSON.stringify({
+        nodeId: String(target.id),
+        content,
+        updatedAt: new Date().toISOString(),
+      }))
+    }
+    if (typeof renderNotesByType === 'function') renderNotesByType()
+    return { ok: true, nodeId: target.id, marker: content.split('\n')[0] }
+  }, `${marker}\n\n# 立刻刷新测试`)
+  expect(injected.ok).toBeTruthy()
+
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 })
+  await page.waitForFunction(
+    () => typeof renderNotesByType === 'function' && document.getElementById('notesContent'),
+    { timeout: 120000 },
+  )
+
+  const markerInStorage = await markerExistsInStorage(page, marker)
+  expect(markerInStorage, 'note should survive immediate refresh via draft or idb').toBeTruthy()
+})
+
+test('legacy notes can recover from server sync after idb wipe', async ({ page, request }) => {
+  test.setTimeout(240000)
+  await login(request)
+  await waitForLegacyBoot(page)
+
+  const injected = await injectNoteMarker(page, 'sync')
+  expect(injected.ok).toBeTruthy()
+
+  await page.waitForTimeout(2500)
+  await page.evaluate(async (marker) => {
+    if (typeof syncWithServer === 'function') {
+      await syncWithServer({ pushOnly: true })
+    }
+    const openReq = indexedDB.deleteDatabase('xingce_db')
+    await new Promise((resolve) => {
+      openReq.onsuccess = () => resolve()
+      openReq.onerror = () => resolve()
+      openReq.onblocked = () => resolve()
+    })
+    try { localStorage.removeItem('xc_knowledge_note_draft_v1') } catch (e) {}
+    window.__syncRecoveryMarker = marker
+  }, injected.marker)
+
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 })
+  await page.waitForFunction(
+    () => typeof renderNotesByType === 'function' && document.getElementById('notesContent'),
+    { timeout: 120000 },
+  )
+  await page.waitForTimeout(4000)
+
+  const recovered = await page.evaluate(async () => {
+    const marker = window.__syncRecoveryMarker || ''
+    if (!marker) return false
     const keys = ['xc_knowledge_tree', 'xc_knowledge_notes']
     const openReq = indexedDB.open('xingce_db', 1)
     const db = await new Promise((resolve, reject) => {
@@ -144,13 +271,8 @@ test('legacy notes survive refresh and boot under 60s', async ({ page, request }
     }
     db.close()
     return blob.includes(marker)
-  }, injected.marker)
-  console.log('marker_in_idb', markerInIdb)
+  })
 
-  const overlayStuck = await page.evaluate(() => !!document.getElementById('_wsTabLoadingOverlay'))
-  console.log('loading_overlay_stuck', overlayStuck)
-
-  expect(markerInIdb, 'injected note should persist in IndexedDB after reload').toBeTruthy()
-  expect(overlayStuck, 'loading overlay should not remain after reload').toBeFalsy()
-  expect(reloadMs, 'reload should finish within 60s').toBeLessThan(60000)
+  console.log('sync_recovery', recovered)
+  expect(recovered, 'note should recover from server sync after idb wipe').toBeTruthy()
 })

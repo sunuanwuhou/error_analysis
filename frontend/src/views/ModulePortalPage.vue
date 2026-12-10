@@ -12,6 +12,8 @@ const loading = ref(true)
 const me = ref<MeUser | null>(null)
 
 function can(key: PortalModuleKey) {
+  // 2026-12-09: 按要求隐藏「套卷」「模块练」入口（路由与页面代码保留，随时可恢复）
+  if (key === 'xingce_suite' || key === 'xingce_bank_drill') return false
   return hasModule(me.value || undefined, key)
 }
 

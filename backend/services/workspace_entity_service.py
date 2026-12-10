@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import logging
 import mimetypes
@@ -26,14 +27,16 @@ UPSERT_TO_ENTITY_TYPE: dict[str, str] = {ops[0]: entity_type for entity_type, op
 DELETE_TO_ENTITY_TYPE: dict[str, str] = {ops[1]: entity_type for entity_type, ops in ENTITY_SYNC_OPS.items()}
 
 IMAGE_API_REF_RE = re.compile(r"^/api/images/([a-f0-9]{32,64})$", re.I)
+_DATA_URL_RE = re.compile(r"^data:([^;,]+);base64,(.+)$", re.I | re.DOTALL)
 _SNAPSHOT_CACHE_LOCK = threading.Lock()
-_WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[tuple[int, str], dict[str, Any]]] = {}
+_WORKSPACE_SNAPSHOT_CACHE: dict[tuple[str, bool], tuple[tuple[int, str], dict[str, Any]]] = {}
 logger = logging.getLogger(__name__)
 
 
 def invalidate_workspace_snapshot_cache(user_id: str) -> None:
     with _SNAPSHOT_CACHE_LOCK:
-        _WORKSPACE_SNAPSHOT_CACHE.pop(user_id, None)
+        _WORKSPACE_SNAPSHOT_CACHE.pop((user_id, True), None)
+        _WORKSPACE_SNAPSHOT_CACHE.pop((user_id, False), None)
 
 
 def cleanup_old_ops(user_id: str, conn: sqlite3.Connection) -> None:
@@ -88,6 +91,76 @@ def materialize_backup_error_images(
     record["imgData"] = materialize_backup_image_value(user_id, record.get("imgData"), conn)
     record["analysisImgData"] = materialize_backup_image_value(user_id, record.get("analysisImgData"), conn)
     return record
+
+
+def dematerialize_backup_image_value(
+    user_id: str,
+    value: Any,
+    extra_image_rows: list[dict[str, Any]],
+    *,
+    created_at: str = "",
+) -> Any:
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return value
+    if IMAGE_API_REF_RE.match(text):
+        return text
+    match = _DATA_URL_RE.match(text)
+    if not match:
+        return value
+    content_type = (match.group(1) or "image/jpeg").strip() or "image/jpeg"
+    try:
+        raw = base64.b64decode(match.group(2), validate=False)
+    except Exception:
+        return value
+    if not raw:
+        return value
+    sha256 = hashlib.sha256(raw).hexdigest()
+    user_dir = IMAGES_DIR / user_id
+    user_dir.mkdir(parents=True, exist_ok=True)
+    img_path = user_dir / sha256
+    if not img_path.exists():
+        img_path.write_bytes(raw)
+    extra_image_rows.append(
+        {
+            "hash": sha256,
+            "content_type": content_type,
+            "size_bytes": len(raw),
+            "ref_count": 1,
+            "created_at": created_at or utcnow().isoformat(),
+        }
+    )
+    return f"/api/images/{sha256}"
+
+
+def dematerialize_snapshot_images(
+    user_id: str,
+    snapshot: dict[str, Any],
+    *,
+    created_at: str = "",
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    data = snapshot if isinstance(snapshot, dict) else {}
+    extra_image_rows: list[dict[str, Any]] = []
+    errors = data.get("errors")
+    if isinstance(errors, list):
+        for item in errors:
+            if not isinstance(item, dict):
+                continue
+            item["imgData"] = dematerialize_backup_image_value(
+                user_id, item.get("imgData"), extra_image_rows, created_at=created_at
+            )
+            item["analysisImgData"] = dematerialize_backup_image_value(
+                user_id, item.get("analysisImgData"), extra_image_rows, created_at=created_at
+            )
+    note_images = data.get("noteImages")
+    if isinstance(note_images, dict):
+        for key, value in list(note_images.items()):
+            note_images[key] = dematerialize_backup_image_value(
+                user_id, value, extra_image_rows, created_at=created_at
+            )
+    return data, extra_image_rows
 
 
 def normalize_note_type_sync_record(entity_id: str, raw: Any, fallback_updated_at: str) -> dict[str, Any]:
@@ -806,7 +879,12 @@ def build_knowledge_tree_snapshot(records: list[dict[str, Any]]) -> dict[str, An
     return {"version": 1, "roots": finalize(roots, 1)}
 
 
-def build_workspace_snapshot_from_entities(user_id: str, conn: sqlite3.Connection) -> dict[str, Any]:
+def build_workspace_snapshot_from_entities(
+    user_id: str,
+    conn: sqlite3.Connection,
+    *,
+    materialize_images: bool = True,
+) -> dict[str, Any]:
     ensure_workspace_entities_seeded(user_id, conn)
     signature_row = conn.execute(
         """
@@ -820,8 +898,9 @@ def build_workspace_snapshot_from_entities(user_id: str, conn: sqlite3.Connectio
         int(signature_row["total_count"] or 0) if signature_row else 0,
         str(signature_row["latest_updated_at"] or "") if signature_row else "",
     )
+    cache_key = (user_id, bool(materialize_images))
     with _SNAPSHOT_CACHE_LOCK:
-        cached = _WORKSPACE_SNAPSHOT_CACHE.get(user_id)
+        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
         if cached and cached[0] == signature:
             return copy.deepcopy(cached[1])
 
@@ -836,7 +915,7 @@ def build_workspace_snapshot_from_entities(user_id: str, conn: sqlite3.Connectio
     ).fetchall()
     if not rows:
         with _SNAPSHOT_CACHE_LOCK:
-            _WORKSPACE_SNAPSHOT_CACHE[user_id] = (signature, {})
+            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (signature, {})
         return {}
 
     latest_updated_at = ""
@@ -860,7 +939,10 @@ def build_workspace_snapshot_from_entities(user_id: str, conn: sqlite3.Connectio
         if entity_type == "error":
             record = normalize_error_sync_record(payload, updated_at)
             if record:
-                errors.append(materialize_backup_error_images(user_id, record, conn))
+                if materialize_images:
+                    errors.append(materialize_backup_error_images(user_id, record, conn))
+                else:
+                    errors.append(record)
             continue
         if entity_type == "note_type":
             record = normalize_note_type_sync_record(entity_id, payload, updated_at)
@@ -920,6 +1002,6 @@ def build_workspace_snapshot_from_entities(user_id: str, conn: sqlite3.Connectio
         "history": settings.get("history") or [],
     }
     with _SNAPSHOT_CACHE_LOCK:
-        _WORKSPACE_SNAPSHOT_CACHE[user_id] = (signature, copy.deepcopy(snapshot))
+        _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (signature, copy.deepcopy(snapshot))
     return snapshot
 

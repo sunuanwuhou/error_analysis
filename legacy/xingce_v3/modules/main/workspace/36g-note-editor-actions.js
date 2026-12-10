@@ -131,14 +131,178 @@ function saveNoteTypeContent() {
   node.updatedAt = new Date().toISOString();
   rememberSelectedKnowledgeNodeId(node.id);
   saveKnowledgeState({ preserveTreeShape: true });
-  if (typeof persistKnowledgeStateNow === 'function') {
-    persistKnowledgeStateNow().catch((e) => {
-      console.warn('[saveNoteTypeContent] persist failed', e);
-    });
-  }
+  scheduleKnowledgeNoteSyncPush();
 }
 
 function setKnowledgeRelatedMode(mode) {
   knowledgeRelatedMode = mode === 'direct' ? 'direct' : 'all';
   renderKnowledgeNotesViewV2();
+}
+
+function markdownNoteToReadableText(md) {
+  let text = String(md || '').replace(/\r\n/g, '\n');
+  text = text.replace(/```[\s\S]*?```/g, (block) =>
+    block.replace(/^```\w*\n?/, '').replace(/```$/, '').trim()
+  );
+  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  text = text.replace(/^#{1,6}\s+/gm, '');
+  text = text.replace(/\*\*\*(.+?)\*\*\*/g, '$1');
+  text = text.replace(/\*\*(.+?)\*\*/g, '$1');
+  text = text.replace(/\*(.+?)\*/g, '$1');
+  text = text.replace(/__(.+?)__/g, '$1');
+  text = text.replace(/_(.+?)_/g, '$1');
+  text = text.replace(/`([^`]+)`/g, '$1');
+  text = text.replace(/^>\s?/gm, '');
+  text = text.replace(/^(-{3,}|\*{3,}|_{3,})\s*$/gm, '');
+  text = text.replace(/\n{3,}/g, '\n\n');
+  return text.trim();
+}
+
+function compressNoteTextForAi(text) {
+  return String(text || '').replace(/[\s\u3000\uFEFF\u200B\u00A0]+/g, '');
+}
+
+function buildKnowledgeNotePlainCopyPayload(src) {
+  const title = String(src.title || '').trim();
+  const path = String(src.path || '').trim();
+  const parts = [];
+  if (title) parts.push(title);
+  if (path && path !== title) parts.push(path);
+  if (parts.length) parts.push('');
+  parts.push(markdownNoteToReadableText(src.markdown));
+  return parts.join('\n');
+}
+
+function getCurrentKnowledgeNoteCopySource() {
+  const nodeId = String(selectedKnowledgeNodeId || '').trim();
+  const currentNode = typeof getKnowledgeNodeById === 'function' ? getKnowledgeNodeById(nodeId) : null;
+  const workspaceMode = typeof kwGetWorkspaceMode === 'function'
+    ? kwGetWorkspaceMode('note')
+    : String(window.knowledgeWorkspaceMode || 'note');
+  const noteViewMode = typeof kwGetNoteViewMode === 'function'
+    ? kwGetNoteViewMode()
+    : String(window.knowledgeNoteViewMode || 'current');
+  const isTopLevel = currentNode && typeof kwIsTopLevelKnowledgeNode === 'function'
+    ? kwIsTopLevelKnowledgeNode(currentNode)
+    : !!(currentNode && typeof findKnowledgeParent === 'function' && !findKnowledgeParent(currentNode.id));
+
+  if (workspaceMode === 'note' && noteViewMode === 'directory' && isTopLevel) {
+    const previewId = typeof kwGetDirectoryPreviewNodeId === 'function'
+      ? kwGetDirectoryPreviewNodeId()
+      : String(window.knowledgeDirectoryPreviewNodeId || '').trim();
+    const previewNode = previewId && typeof getKnowledgeNodeById === 'function'
+      ? getKnowledgeNodeById(previewId)
+      : null;
+    if (previewNode) {
+      const markdown = typeof resolveKnowledgeNodeMarkdown === 'function'
+        ? String(resolveKnowledgeNodeMarkdown(previewNode) || '').trim()
+        : String(previewNode.contentMd || '').trim();
+      const path = typeof getKnowledgePathTitles === 'function' && typeof collapseKnowledgePathTitles === 'function'
+        ? collapseKnowledgePathTitles(getKnowledgePathTitles(previewNode.id)).join(' > ')
+        : '';
+      return {
+        title: String(previewNode.title || ''),
+        path,
+        markdown: markdown && markdown.toLowerCase() !== 'undefined' ? markdown : '',
+      };
+    }
+  }
+
+  let markdown = '';
+  const ta = document.getElementById('noteTypeTextarea');
+  if (ta && window.noteEditing) {
+    markdown = String(ta.value || '');
+  } else if (typeof resolveKnowledgeNodeMarkdown === 'function') {
+    markdown = String(resolveKnowledgeNodeMarkdown(currentNode || nodeId) || '');
+  } else if (currentNode) {
+    markdown = String(currentNode.contentMd || '');
+  }
+  markdown = markdown.trim();
+  if (markdown.toLowerCase() === 'undefined') markdown = '';
+
+  const path = currentNode && typeof getKnowledgePathTitles === 'function' && typeof collapseKnowledgePathTitles === 'function'
+    ? collapseKnowledgePathTitles(getKnowledgePathTitles(currentNode.id)).join(' > ')
+    : '';
+  return {
+    title: String((currentNode && currentNode.title) || ''),
+    path,
+    markdown,
+  };
+}
+
+function buildKnowledgeNoteCopyPayload(format) {
+  const src = getCurrentKnowledgeNoteCopySource();
+  if (!src.markdown) return '';
+  const title = String(src.title || '').trim();
+  const path = String(src.path || '').trim();
+  if (format === 'plain') {
+    return buildKnowledgeNotePlainCopyPayload(src);
+  }
+  if (format === 'compact') {
+    return compressNoteTextForAi(buildKnowledgeNotePlainCopyPayload(src));
+  }
+  const parts = [];
+  if (title && !/^#\s/.test(src.markdown)) parts.push(`# ${title}`);
+  if (path && path !== title) parts.push(`> ${path}`);
+  if (parts.length) parts.push('');
+  parts.push(src.markdown);
+  return parts.join('\n');
+}
+
+function getKnowledgeNoteCopySuccessMessage(format, plainLength, compactLength) {
+  if (format === 'plain') return '纯文本已复制';
+  if (format === 'compact') {
+    if (plainLength > 0 && compactLength >= 0) {
+      const saved = Math.max(0, plainLength - compactLength);
+      const pct = Math.round((saved / plainLength) * 100);
+      return `压缩版已复制（${plainLength} → ${compactLength} 字，省 ${pct}%）`;
+    }
+    return '压缩版已复制';
+  }
+  return 'Markdown 已复制';
+}
+
+function toggleKnowledgeNoteCopyMenu(event) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const menu = document.getElementById('knowledgeNoteCopyMenu');
+  if (!menu) return;
+  const willOpen = menu.hasAttribute('hidden');
+  if (willOpen) menu.removeAttribute('hidden');
+  else menu.setAttribute('hidden', '');
+  if (!willOpen) return;
+  const close = (ev) => {
+    const wrap = menu.closest('.knowledge-note-copy-wrap');
+    if (wrap && wrap.contains(ev.target)) return;
+    menu.setAttribute('hidden', '');
+    document.removeEventListener('click', close);
+  };
+  setTimeout(() => document.addEventListener('click', close), 0);
+}
+
+function copyCurrentKnowledgeNote(format) {
+  const menu = document.getElementById('knowledgeNoteCopyMenu');
+  if (menu) menu.setAttribute('hidden', '');
+  const mode = format === 'plain' ? 'plain' : (format === 'compact' ? 'compact' : 'md');
+  const src = getCurrentKnowledgeNoteCopySource();
+  const plainText = mode === 'md' ? '' : buildKnowledgeNotePlainCopyPayload(src);
+  const text = buildKnowledgeNoteCopyPayload(mode);
+  if (!String(text || '').trim()) {
+    if (typeof showToast === 'function') showToast('当前笔记为空', 'error');
+    else window.alert('当前笔记为空');
+    return;
+  }
+  const okMsg = getKnowledgeNoteCopySuccessMessage(mode, plainText.length, text.length);
+  const onSuccess = () => {
+    if (typeof showToast === 'function') showToast(okMsg, 'success');
+  };
+  const onFailure = () => {
+    if (typeof fallbackCopyText === 'function' && fallbackCopyText(text)) onSuccess();
+    else window.prompt('可复制以下内容（Ctrl+C）：', text);
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(onFailure);
+    return;
+  }
+  onFailure();
 }

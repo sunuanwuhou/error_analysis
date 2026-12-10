@@ -16,6 +16,14 @@ function kwRenderWorkspaceHeader(currentNode, pathText, directCount, linkedCount
     : "";
   var nodeActions = "<div class=\"knowledge-workspace-node-actions\">" +
     "<button class=\"btn btn-sm btn-secondary\" onclick=\"openExternalKnowledgeNoteEditor('" + currentNode.id + "')\">" + String(text.standaloneEdit || "") + "</button>" +
+    "<div class=\"knowledge-note-copy-wrap\">" +
+      "<button class=\"btn btn-sm btn-secondary\" type=\"button\" title=\"复制当前笔记\" onclick=\"toggleKnowledgeNoteCopyMenu(event)\">" + String(text.copyNote || "一键复制") + "</button>" +
+      "<div id=\"knowledgeNoteCopyMenu\" class=\"knowledge-note-copy-menu\" role=\"menu\" hidden>" +
+        "<button type=\"button\" role=\"menuitem\" onclick=\"copyCurrentKnowledgeNote('md')\">" + String(text.copyMarkdown || "复制 Markdown") + "</button>" +
+        "<button type=\"button\" role=\"menuitem\" onclick=\"copyCurrentKnowledgeNote('plain')\">" + String(text.copyPlain || "复制纯文本") + "</button>" +
+        "<button type=\"button\" role=\"menuitem\" title=\"去掉空格与换行，节省 AI 字数\" onclick=\"copyCurrentKnowledgeNote('compact')\">" + String(text.copyCompact || "复制压缩版（AI）") + "</button>" +
+      "</div>" +
+    "</div>" +
     "<button class=\"btn btn-sm btn-secondary\" onclick=\"renameKnowledgeNode('" + currentNode.id + "')\">" + String(text.rename || "") + "</button>" +
     "<button class=\"btn btn-sm btn-secondary\" onclick=\"moveKnowledgeNode('" + currentNode.id + "')\">" + String(text.move || "") + "</button>" +
     "<button class=\"btn btn-sm btn-secondary\" onclick=\"selectedKnowledgeNodeId='" + currentNode.id + "';addKnowledgeLeafUnderSelected()\">" + String(text.createChild || "") + "</button>" +

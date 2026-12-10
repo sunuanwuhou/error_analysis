@@ -42,9 +42,19 @@ function renderRandomNoteReview() {
   ensureRandomNoteReviewModal();
   const body = document.getElementById('randomNoteReviewBody');
   if (!body) return;
-  const todayReviewedCount = (typeof getRandomNoteTodayReviewedCount === 'function')
-    ? getRandomNoteTodayReviewedCount()
-    : 0;
+
+  const hasItem = randomNoteReviewQueue.length
+    && randomNoteReviewIndex >= 0
+    && randomNoteReviewIndex < randomNoteReviewQueue.length;
+  if (hasItem) {
+    _markRandomNoteViewed(randomNoteReviewQueue[randomNoteReviewIndex].nodeId);
+  }
+
+  const viewStats = (typeof getRandomNoteViewStats === 'function')
+    ? getRandomNoteViewStats()
+    : { viewed: 0, unviewed: 0, total: 0 };
+  const viewedCount = Number(viewStats.viewed || 0);
+  const unviewedCount = Number(viewStats.unviewed || 0);
   const controlsHtml = `
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -54,16 +64,21 @@ function renderRandomNoteReview() {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${_renderRandomNoteRootFilter()}
-        <span style="font-size:12px;padding:3px 10px;border-radius:999px;background:#f0fdf4;color:#166534;border:1px solid #bbf7d0">今日已复习 ${todayReviewedCount} 条</span>
+        <span style="font-size:12px;padding:3px 10px;border-radius:999px;background:#f0fdf4;color:#166534;border:1px solid #bbf7d0">已看过 ${viewedCount}</span>
+        <span style="font-size:12px;padding:3px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe">未看过 ${unviewedCount}</span>
+        <button class="btn btn-secondary" type="button" style="padding:4px 12px;font-size:12px" onclick="randomNoteReviewRefresh()" title="清空本轮看过记录，从头计数">刷新</button>
       </div>
     </div>
   `;
-  if (!randomNoteReviewQueue.length || randomNoteReviewIndex < 0 || randomNoteReviewIndex >= randomNoteReviewQueue.length) {
-    body.innerHTML = `${controlsHtml}<div class="home-note-item"><strong>暂无可复习笔记</strong><span>请先在知识点下补充笔记内容，或调整模块筛选。</span></div>`;
+  if (!hasItem) {
+    const emptyTitle = viewedCount > 0 ? '当前未看过的笔记都已看完' : '暂无可复习笔记';
+    const emptyHint = viewedCount > 0
+      ? '展示即记为已看过；点「刷新」可清空本轮看过记录，从头计数。'
+      : '请先在知识点下补充笔记内容，或调整模块筛选。';
+    body.innerHTML = `${controlsHtml}<div class="home-note-item"><strong>${escapeHtml(emptyTitle)}</strong><span>${escapeHtml(emptyHint)}</span></div>`;
     return;
   }
   const item = randomNoteReviewQueue[randomNoteReviewIndex];
-  _markRandomNoteViewed(item.nodeId);
   const liveNode = (typeof getKnowledgeNodeById === 'function') ? getKnowledgeNodeById(item.nodeId) : null;
   const liveTracking = (noteReviewTracking && noteReviewTracking[item.nodeId]) || {};
   const liveUpdatedAt = String((liveNode && liveNode.updatedAt) || item.updatedAt || '');

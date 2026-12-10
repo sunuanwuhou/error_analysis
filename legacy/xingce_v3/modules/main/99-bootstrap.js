@@ -200,6 +200,29 @@ if (typeof window !== 'undefined') {
   };
 }
 
+function flushKnowledgeNoteOnPageHide() {
+  if (typeof saveKnowledgeNoteDraftToLocalStorage === 'function') {
+    saveKnowledgeNoteDraftToLocalStorage();
+  }
+  if (typeof flushKnowledgeNoteDraftFromDom === 'function') {
+    flushKnowledgeNoteDraftFromDom();
+  }
+  if (typeof persistKnowledgeStateNow === 'function') {
+    persistKnowledgeStateNow().catch(() => {});
+  }
+}
+
+function scheduleStartupKnowledgeNoteRecovery() {
+  const run = () => {
+    if (typeof maybePullKnowledgeNotesOnStartup === 'function') {
+      maybePullKnowledgeNotesOnStartup().catch((e) => {
+        console.warn('[bootstrap] knowledge note startup pull failed', e);
+      });
+    }
+  };
+  setTimeout(run, 2500);
+}
+
 (async () => {
   try {
   const ALL_KEYS = [
@@ -235,7 +258,9 @@ if (typeof window !== 'undefined') {
   if (typeof syncAppViewChrome === 'function') syncAppViewChrome();
   if (typeof switchAppView === 'function') switchAppView('workspace');
   refreshRuntimeBadge().catch(() => {});
-  refreshCloudSession().catch(() => {});
+  refreshCloudSession().catch(() => {}).finally(() => {
+    scheduleStartupKnowledgeNoteRecovery();
+  });
   if (deferErrorsOnStartup && typeof scheduleDeferredFullWorkspaceLoad === 'function') {
     scheduleDeferredFullWorkspaceLoad();
   }
@@ -246,9 +271,7 @@ if (typeof window !== 'undefined') {
   }, 4000);
 
   window.addEventListener('beforeunload', () => {
-    if (typeof flushKnowledgeNoteDraftFromDom === 'function') {
-      flushKnowledgeNoteDraftFromDom();
-    }
+    flushKnowledgeNoteOnPageHide();
     if (typeof persistKnowledgeWorkspaceNow === 'function') {
       persistKnowledgeWorkspaceNow().catch(() => {});
     }
@@ -261,14 +284,12 @@ if (typeof window !== 'undefined') {
       saveCloudBackup({ silent: true });
     }
   });
+  window.addEventListener('pagehide', () => {
+    flushKnowledgeNoteOnPageHide();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      if (typeof flushKnowledgeNoteDraftFromDom === 'function') {
-        flushKnowledgeNoteDraftFromDom();
-      }
-      if (typeof persistKnowledgeStateNow === 'function') {
-        persistKnowledgeStateNow().catch(() => {});
-      }
+      flushKnowledgeNoteOnPageHide();
     }
     if (typeof isManualCloudSyncOnly === 'function' && isManualCloudSyncOnly()) return;
     if (document.visibilityState === 'visible' && typeof scheduleForegroundCloudWakeCheck === 'function') {
