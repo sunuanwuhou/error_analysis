@@ -23,6 +23,7 @@ RUNTIME_DIR = BASE_DIR / "runtime"
 TUNNEL_LOG_PATH = RUNTIME_DIR / "cloudflared.log"
 SESSION_COOKIE = "xingce_session"
 SESSION_TTL_DAYS = 30
+IB_PROMPT_VERSION = os.getenv("IB_PROMPT_VERSION", "v1").strip() or "v1"
 SELF_SERVICE_REGISTRATION_ENABLED = os.getenv("SELF_SERVICE_REGISTRATION_ENABLED", "").strip().lower() in {
     "1",
     "true",

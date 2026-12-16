@@ -219,6 +219,23 @@ export const shenlunApi = {
     })
   },
 
+  /** 编辑题目：仅传需要修改的字段（题干/材料会同步后端去重键） */
+  patchSource(
+    sourceId: string,
+    data: {
+      question_text_raw?: string
+      material_text_raw?: string
+      paper_year?: string
+      paper_province?: string
+      paper_suite_type?: string
+    },
+  ) {
+    return request<SourceRecord>(`/sources/${encodeURIComponent(sourceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    })
+  },
+
   upsertSource(data: {
     question_text_raw: string
     material_text_raw: string

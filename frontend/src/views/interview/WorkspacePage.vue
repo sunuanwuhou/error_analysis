@@ -1,354 +1,305 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { storeToRefs } from 'pinia'
-import { useInterviewStore } from '@/stores/interviewStore'
-import QuestionList from '@/components/interview/QuestionList.vue'
-import QuestionDetail from '@/components/interview/QuestionDetail.vue'
-import QuestionFormModal from '@/components/interview/QuestionFormModal.vue'
-import ImportModal from '@/components/interview/ImportModal.vue'
-import CategoryManageModal from '@/components/interview/CategoryManageModal.vue'
+import { onMounted, ref, computed } from 'vue'
 import { savePortalLastModule } from '@/lib/portalPrefs'
-import type { InterviewCategoryKey } from '@/data/interviewCategories'
-import type { InterviewQuestionInput } from '@/api/interview'
+import { interviewBoostApi as api, type InitData } from '@/api/interviewBoost'
+import { track } from '@/api/activityTracker'
+import PracticeView from '@/components/interview-boost/PracticeView.vue'
+import KnowledgeView from '@/components/interview-boost/KnowledgeView.vue'
+import ReviewView from '@/components/interview-boost/ReviewView.vue'
+import TrainingLogView from '@/components/interview-boost/TrainingLogView.vue'
+import ReferencesView from '@/components/interview-boost/ReferencesView.vue'
+import BulletsView from '@/components/interview-boost/BulletsView.vue'
 
-const store = useInterviewStore()
-const {
-  questions,
-  categories,
-  selectedCategory,
-  selectedQuestionId,
-  selectedQuestion,
-  selectedRecord,
-  recordByQuestionId,
-  listFilter,
-  filteredQuestions,
-  dueReviewCount,
-  loading,
-  loadError,
-  saving,
-  saveError,
-  questionSaving,
-} = storeToRefs(store)
+type Tab = 'practice' | 'knowledge' | 'bullets' | 'training' | 'review' | 'references'
 
-const showFormModal = ref(false)
-const formMode = ref<'create' | 'edit'>('create')
-const showImportModal = ref(false)
-const showCategoryModal = ref(false)
+const tab = ref<Tab>('practice')
+const init = ref<InitData | null>(null)
+const loadError = ref('')
+const resumeRecordId = ref('') // 从「今日训练」点继续练习带过来的记录 id
+const replayQuestionId = ref('') // 从「今日训练」点重做带过来的题目 id
+const sameTypeTarget = ref<{ theoryId: string; excludeId: string } | null>(null) // 从复盘页点同类型下一题
+const ammoDrillQuestionId = ref('') // 从弹药库点「用这颗去练」带过来的真题 id
 
-onMounted(async () => {
-  savePortalLastModule('interview')
-  await store.loadAll()
+// 从弹药库带题去实战：清空其它跳转态，按题目 id 直接进向导
+function onAmmoDrill(questionId: string) {
+  resumeRecordId.value = ''
+  replayQuestionId.value = ''
+  sameTypeTarget.value = null
+  ammoDrillQuestionId.value = questionId
+  tab.value = 'practice'
+}
+
+function onResume(recordId: string) {
+  replayQuestionId.value = ''
+  sameTypeTarget.value = null
+  resumeRecordId.value = recordId
+  tab.value = 'practice'
+}
+function onReplay(questionId: string) {
+  resumeRecordId.value = ''
+  sameTypeTarget.value = null
+  replayQuestionId.value = questionId
+  tab.value = 'practice'
+}
+function onNextSameType(theoryId: string, excludeId: string) {
+  resumeRecordId.value = ''
+  replayQuestionId.value = ''
+  sameTypeTarget.value = { theoryId, excludeId }
+  tab.value = 'practice'
+}
+
+// 从理论知识页跳转练习；带题型时自动按最弱题型抽题
+function onPathGo(targetTab: string, theoryId?: string) {
+  if (targetTab === 'practice' && theoryId) {
+    resumeRecordId.value = ''
+    replayQuestionId.value = ''
+    sameTypeTarget.value = { theoryId, excludeId: '' }
+  }
+  switchTab(targetTab as Tab)
+}
+
+// 顶层状态
+const weakCount = computed(() => init.value?.weak_count ?? 0)
+const pendingCount = computed(() => init.value?.pending_corpus ?? 0)
+const coverage = computed(() => {
+  const c = init.value?.coverage ?? 0
+  return `${Math.round(c * 100)}%`
 })
 
-async function onCategoryChange(cat: InterviewCategoryKey | '') {
-  await store.setCategory(cat)
-}
-
-function onSelect(id: string) {
-  store.selectQuestion(id)
-}
-
-async function onSave(payload: {
-  my_answer: string
-  polished_answer: string
-  note: string
-  is_starred: boolean
-}) {
-  await store.saveRecord(payload)
-}
-
-async function onReview(rating: 'smooth' | 'ok' | 'forgot') {
-  const qid = selectedQuestionId.value
-  if (!qid) return
+async function bootstrap() {
+  loadError.value = ''
   try {
-    await store.submitReview(qid, rating)
+    init.value = await api.init()
   } catch (e) {
-    window.alert(e instanceof Error ? e.message : '复习记录失败')
+    loadError.value = e instanceof Error ? e.message : String(e)
   }
 }
 
-function onListFilterChange(filter: typeof listFilter.value) {
-  store.setListFilter(filter)
+function switchTab(next: Tab) {
+  if (next !== tab.value) track('tab_switch', { to: next, from: tab.value })
+  tab.value = next
+  // v-show 切换不卸载子组件，知识页 Vditor 全屏可能锁死 body 滚动；
+  // 切任意 Tab 都兜底解锁，避免实战页/复盘页滚不动。
+  document.body.style.overflow = ''
+  document.documentElement.style.overflow = ''
 }
 
-function openCreate() {
-  if (!categories.value.length) {
-    window.alert('请先通过「管理题型」添加至少一种题型')
-    showCategoryModal.value = true
-    return
-  }
-  formMode.value = 'create'
-  showFormModal.value = true
-}
-
-function openEdit() {
-  if (!selectedQuestion.value) return
-  formMode.value = 'edit'
-  showFormModal.value = true
-}
-
-async function onFormSave(payload: InterviewQuestionInput) {
-  try {
-    if (formMode.value === 'edit' && selectedQuestion.value) {
-      await store.updateQuestion(selectedQuestion.value.id, payload)
-    } else {
-      await store.createQuestion(payload)
-    }
-    showFormModal.value = false
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '保存题目失败')
-  }
-}
-
-async function onDeleteQuestion() {
-  const q = selectedQuestion.value
-  if (!q) return
-  if (!window.confirm(`确定删除题目？\n\n${q.question_text.slice(0, 80)}${q.question_text.length > 80 ? '…' : ''}`)) {
-    return
-  }
-  try {
-    await store.deleteQuestion(q.id)
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '删除失败')
-  }
-}
+onMounted(() => {
+  savePortalLastModule('interview')
+  // 进入页面先解锁可能被上一屏 Vditor 全屏残留的 body 滚动锁
+  document.body.style.overflow = ''
+  document.documentElement.style.overflow = ''
+  void bootstrap()
+})
 </script>
 
 <template>
-  <div class="iv-workspace">
-    <header class="iv-topbar">
-      <div class="iv-topbar-row">
-        <div class="iv-topbar-brand">
-          <RouterLink class="iv-topbar-home" :to="{ name: 'ModulePortal', query: { portal: '1' } }">
-            模块首页
-          </RouterLink>
-          <span class="iv-topbar-sep">/</span>
-          <span class="iv-topbar-title">公务员面试</span>
-        </div>
-        <div class="iv-topbar-actions">
-          <button
-            v-if="dueReviewCount > 0"
-            type="button"
-            class="iv-topbar-btn iv-topbar-btn--review"
-            @click="store.selectFirstDueReview()"
-          >
-            今日待复习 {{ dueReviewCount }}
-          </button>
-          <button type="button" class="iv-topbar-btn" @click="openCreate">新增题目</button>
-          <button type="button" class="iv-topbar-btn iv-topbar-btn--ghost" @click="showCategoryModal = true">
-            管理题型
-          </button>
-          <button type="button" class="iv-topbar-btn iv-topbar-btn--ghost" @click="showImportModal = true">
-            批量导入
-          </button>
-        </div>
+  <div class="ib-page">
+    <header class="ib-topbar">
+      <div class="ib-brand">
+        <span class="ib-logo">⌁</span>
+        <span class="ib-title">面试 · 提分工作台</span>
       </div>
-      <p class="iv-topbar-sub">结构化面试 · 完整版口播稿 · 间隔复习</p>
+      <div class="ib-badges">
+        <span class="ib-badge ib-badge-amber" title="晨间待挑拣素材">📬 待挑拣 {{ pendingCount }} 条</span>
+      </div>
+      <nav class="ib-tabs" aria-label="工作台视图">
+        <button :class="['ib-tab', { active: tab === 'knowledge' }]" @click="switchTab('knowledge')">
+          理论知识
+        </button>
+        <button :class="['ib-tab', { active: tab === 'bullets' }]" @click="switchTab('bullets')">
+          弹药库
+        </button>
+        <button :class="['ib-tab', { active: tab === 'practice' }]" @click="switchTab('practice')">
+          实战练习
+        </button>
+        <button :class="['ib-tab', { active: tab === 'training' }]" @click="switchTab('training')">
+          今日训练
+        </button>
+        <button :class="['ib-tab', { active: tab === 'review' }]" @click="switchTab('review')">
+          会议复盘
+        </button>
+        <button :class="['ib-tab', { active: tab === 'references' }]" @click="switchTab('references')">
+          相关资料
+        </button>
+      </nav>
+      <div class="ib-topright">
+        <span class="ib-coverage" title="真题覆盖率">真题覆盖 {{ coverage }}</span>
+      </div>
     </header>
 
-    <div v-if="loading" class="iv-state">正在加载题库…</div>
-    <div v-else-if="loadError" class="iv-state iv-state--error">
-      {{ loadError }}
-      <button type="button" class="iv-retry" @click="store.loadAll()">重试</button>
-    </div>
+    <div v-if="loadError" class="ib-error">加载失败：{{ loadError }}　<button @click="bootstrap">重试</button></div>
+    <div v-else-if="!init" class="ib-loading">正在加载工作台…</div>
 
-    <div v-else-if="!questions.length" class="iv-state iv-state--empty">
-      <p>题库还是空的，点击「新增题目」或「批量导入」开始录入。</p>
-      <div class="iv-empty-actions">
-        <button type="button" class="iv-topbar-btn" @click="openCreate">新增题目</button>
-        <button type="button" class="iv-topbar-btn iv-topbar-btn--ghost" @click="showImportModal = true">
-          批量导入
-        </button>
-      </div>
-    </div>
-
-    <div v-else class="iv-layout">
-      <QuestionList
-        class="iv-layout-sidebar"
-        :questions="filteredQuestions"
-        :categories="categories"
-        :label-for-category="store.labelForCategory"
-        :selected-id="selectedQuestionId"
-        :selected-category="selectedCategory"
-        :list-filter="listFilter"
-        :record-by-question-id="recordByQuestionId"
-        @select="onSelect"
-        @update:category="onCategoryChange"
-        @update:list-filter="onListFilterChange"
-        @add="openCreate"
-        @import="showImportModal = true"
-        @manage-categories="showCategoryModal = true"
+    <main v-else class="ib-main">
+      <PracticeView
+        v-show="tab === 'practice'"
+        :theory="init.theory"
+        :tags="init.tags"
+        :resume-record-id="resumeRecordId"
+        :replay-question-id="replayQuestionId"
+        :same-type-target="sameTypeTarget"
+        :ammo-drill-question-id="ammoDrillQuestionId"
+        @changed="bootstrap"
+        @go-training-log="tab = 'training'"
+        @resume-consumed="resumeRecordId = ''"
+        @replay-consumed="replayQuestionId = ''"
+        @same-type-consumed="sameTypeTarget = null"
+        @ammo-drill-consumed="ammoDrillQuestionId = ''"
       />
-      <QuestionDetail
-        class="iv-layout-main"
-        :question="selectedQuestion"
-        :record="selectedRecord"
-        :label-for-category="store.labelForCategory"
-        :saving="saving"
-        :save-error="saveError"
-        @save="onSave"
-        @review="onReview"
-        @edit="openEdit"
-        @delete="onDeleteQuestion"
+      <TrainingLogView
+        v-show="tab === 'training'"
+        :theory="init.theory"
+        @go-practice="tab = 'practice'"
+        @resume="onResume"
+        @replay="onReplay"
+        @next-same-type="onNextSameType"
       />
-    </div>
-
-    <QuestionFormModal
-      :open="showFormModal"
-      :mode="formMode"
-      :question="selectedQuestion"
-      :categories="categories"
-      :saving="questionSaving"
-      @close="showFormModal = false"
-      @save="onFormSave"
-    />
-
-    <ImportModal v-if="showImportModal" @close="showImportModal = false" @imported="showImportModal = false" />
-    <CategoryManageModal v-if="showCategoryModal" @close="showCategoryModal = false" />
+      <KnowledgeView
+        v-show="tab === 'knowledge'"
+        :theory="init.theory"
+        :tags="init.tags"
+        :pending-count="init.pending_corpus"
+        @changed="bootstrap"
+        @practice="onPathGo('practice', $event)"
+      />
+      <BulletsView v-show="tab === 'bullets'" @ammo-drill="onAmmoDrill" />
+      <ReviewView v-show="tab === 'review'" @changed="bootstrap" />
+      <ReferencesView v-show="tab === 'references'" />
+    </main>
   </div>
 </template>
 
 <style scoped>
-.iv-workspace {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  min-height: 100vh;
-  background: #f1f5f9;
-  font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+.ib-page {
+  /* AppShell 外壳是 height:100vh + overflow:hidden，且把面板直接子元素锁成 height:100%。
+     这里必须自己成为滚动容器，否则超长内容（如题库列表）会被外壳裁掉、无法滚动。 */
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: #f7f8fa;
+  color: #1f2937;
+  padding-bottom: 60px;
 }
-
-.iv-topbar {
-  flex-shrink: 0;
-  padding: 14px 20px 12px;
+.ib-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 54px;
+  padding: 0 22px;
   background: #fff;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e8eaef;
+  box-shadow: 0 1px 3px rgba(30, 58, 138, 0.04);
 }
-
-.iv-topbar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.iv-topbar-brand {
+.ib-brand {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  white-space: nowrap;
 }
-
-.iv-topbar-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.iv-topbar-btn {
-  padding: 7px 14px;
-  border: none;
+.ib-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #ea580c, #c2410c);
+  background: #1e3a8a;
   color: #fff;
-  font-size: 13px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.ib-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+.ib-badges {
+  display: flex;
+  gap: 8px;
+}
+.ib-badge {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
   font-weight: 600;
-  cursor: pointer;
+  white-space: nowrap;
 }
-
-.iv-topbar-btn--ghost {
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  color: #475569;
-}
-
-.iv-topbar-btn--review {
-  border: 1px solid #fca5a5;
+.ib-badge-red {
   background: #fef2f2;
   color: #b91c1c;
 }
-
-.iv-topbar-btn--review:hover {
-  border-color: #f87171;
+.ib-badge-amber {
+  background: #fffbeb;
+  color: #b45309;
 }
-
-.iv-topbar-home {
-  color: #64748b;
-  text-decoration: none;
+.ib-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 auto;
+  background: #f1f3f7;
+  padding: 3px;
+  border-radius: 999px;
 }
-
-.iv-topbar-home:hover {
-  color: #ea580c;
+.ib-tab {
+  border: none;
+  background: transparent;
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
+  cursor: pointer;
+  transition: all 0.15s;
 }
-
-.iv-topbar-sep {
-  color: #cbd5e1;
+.ib-tab.active {
+  background: #fff;
+  color: #1e3a8a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
-
-.iv-topbar-title {
-  font-weight: 800;
-  color: #0f172a;
+.ib-topright {
+  white-space: nowrap;
 }
-
-.iv-topbar-sub {
-  margin: 4px 0 0;
+.ib-coverage {
   font-size: 12px;
-  color: #94a3b8;
+  color: #6b7280;
+  font-weight: 600;
 }
-
-.iv-state {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
+.ib-main {
+  /* 铺满面板宽度：不再锁 1240px，充分利用宽屏；左右留适度呼吸边距 */
+  width: 100%;
+  max-width: none;
+  padding: 20px 26px;
+  box-sizing: border-box;
+}
+.ib-loading,
+.ib-error {
+  padding: 60px 22px;
+  text-align: center;
+  color: #6b7280;
   font-size: 14px;
-  color: #64748b;
 }
-
-.iv-state--error {
-  color: #dc2626;
-}
-
-.iv-state--empty p {
-  margin: 0;
-}
-
-.iv-empty-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.iv-retry {
-  padding: 6px 12px;
-  border: 1px solid #cbd5e1;
+.ib-error button {
+  margin-left: 8px;
+  padding: 4px 12px;
+  border: 1px solid #d1d5db;
   border-radius: 6px;
   background: #fff;
   cursor: pointer;
-  font-size: 13px;
 }
 
-.iv-layout {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) 1fr;
-  min-height: 0;
-}
-
-.iv-layout-sidebar {
-  min-height: 0;
-}
-
-.iv-layout-main {
-  min-height: 0;
-}
-
-@media (max-width: 860px) {
-  .iv-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(240px, 38vh) 1fr;
+@media (max-width: 900px) {
+  .ib-badges,
+  .ib-topright {
+    display: none;
+  }
+  .ib-topbar {
+    gap: 10px;
+    padding: 0 12px;
   }
 }
 </style>

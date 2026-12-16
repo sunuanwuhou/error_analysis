@@ -50,7 +50,14 @@ class UpsertSourcePayload(BaseModel):
 
 
 class PatchSourceNodePayload(BaseModel):
-    node_id: str
+    # node_id 为兼容旧调用保留；其余字段用于「编辑题目」。
+    # 全部可选，仅更新显式传入的字段。
+    node_id: Optional[str] = None
+    question_text_raw: Optional[str] = None
+    material_text_raw: Optional[str] = None
+    paper_year: Optional[str] = None
+    paper_province: Optional[str] = None
+    paper_suite_type: Optional[str] = None
 
 
 class CreateAttemptPayload(BaseModel):
@@ -963,23 +970,101 @@ def patch_source_node(
 
     with get_conn() as conn:
         existing = conn.execute(
-            "SELECT id FROM shenlun_sources WHERE id = %s AND user_id = %s",
+            "SELECT * FROM shenlun_sources WHERE id = %s AND user_id = %s",
             (source_id, user_id),
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="source not found")
 
-        node_val = (payload.node_id or "").strip()
-        _assert_node_allows_sources(conn, user_id, node_val)
+        # 以现有值为底，仅覆盖显式传入的字段（兼容只传 node_id 的旧调用）
+        question = existing["question_text_raw"]
+        material = existing["material_text_raw"]
+        node_val = existing["node_id"]
+        paper_year = existing["paper_year"]
+        paper_province = existing["paper_province"]
+        paper_suite_type = existing["paper_suite_type"]
 
-        conn.execute(
-            """
-            UPDATE shenlun_sources
-            SET node_id = %s, updated_at = %s
-            WHERE id = %s
-            """,
-            (node_val, now, source_id),
+        if payload.question_text_raw is not None:
+            question = payload.question_text_raw
+        if payload.material_text_raw is not None:
+            material = payload.material_text_raw
+        if payload.paper_year is not None:
+            paper_year = payload.paper_year.strip()
+        if payload.paper_province is not None:
+            paper_province = payload.paper_province.strip()
+        if payload.paper_suite_type is not None:
+            paper_suite_type = payload.paper_suite_type.strip()
+
+        node_changed = payload.node_id is not None
+        if node_changed:
+            node_val = (payload.node_id or "").strip()
+            _assert_node_allows_sources(conn, user_id, node_val)
+
+        content_changed = (
+            payload.question_text_raw is not None
+            or payload.material_text_raw is not None
         )
+        if content_changed:
+            if not (question or "").strip() and not (material or "").strip():
+                raise HTTPException(status_code=422, detail="question or material required")
+            new_key = _source_key(question or "", material or "")
+            conflict = conn.execute(
+                """
+                SELECT id FROM shenlun_sources
+                WHERE user_id = %s AND source_key = %s AND id <> %s
+                """,
+                (user_id, new_key, source_id),
+            ).fetchone()
+            if conflict:
+                raise HTTPException(
+                    status_code=409,
+                    detail="该题干与材料组合已存在，无法重复编辑",
+                )
+            conn.execute(
+                """
+                UPDATE shenlun_sources
+                SET question_text_raw = %s,
+                    material_text_raw = %s,
+                    source_key = %s,
+                    paper_year = %s,
+                    paper_province = %s,
+                    paper_suite_type = %s,
+                    node_id = %s,
+                    updated_at = %s
+                WHERE id = %s
+                """,
+                (
+                    question or "",
+                    material or "",
+                    new_key,
+                    paper_year or "",
+                    paper_province or "",
+                    paper_suite_type or "",
+                    node_val or "",
+                    now,
+                    source_id,
+                ),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE shenlun_sources
+                SET node_id = %s,
+                    paper_year = %s,
+                    paper_province = %s,
+                    paper_suite_type = %s,
+                    updated_at = %s
+                WHERE id = %s
+                """,
+                (
+                    node_val or "",
+                    paper_year or "",
+                    paper_province or "",
+                    paper_suite_type or "",
+                    now,
+                    source_id,
+                ),
+            )
         row = conn.execute(
             "SELECT * FROM shenlun_sources WHERE id = %s", (source_id,)
         ).fetchone()

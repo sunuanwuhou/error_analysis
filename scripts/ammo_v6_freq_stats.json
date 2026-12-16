@@ -1,0 +1,1031 @@
+{
+ "zh-dx-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-dx-02": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 3,
+  "year_count": 2,
+  "score": 6,
+  "hit_categories": [
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2026"
+  ]
+ },
+ "zh-dx-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-dx-04": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "zh-dx-05": {
+  "tier": "global_high",
+  "question_count": 10,
+  "category_count": 5,
+  "year_count": 3,
+  "score": 15,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-dx-06": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 1,
+  "year_count": 1,
+  "score": 1,
+  "hit_categories": [
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "zh-dx-07": {
+  "tier": "medium",
+  "question_count": 4,
+  "category_count": 4,
+  "year_count": 2,
+  "score": 8,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2025"
+  ]
+ },
+ "zh-dx-08": {
+  "tier": "medium",
+  "question_count": 5,
+  "category_count": 3,
+  "year_count": 2,
+  "score": 6,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024",
+   "2026"
+  ]
+ },
+ "zh-dx-09": {
+  "tier": "detail_only",
+  "question_count": 2,
+  "category_count": 1,
+  "year_count": 1,
+  "score": 1,
+  "hit_categories": [
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "zh-yx-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yx-02": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yx-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yx-04": {
+  "tier": "medium",
+  "question_count": 6,
+  "category_count": 4,
+  "year_count": 2,
+  "score": 8,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2026"
+  ]
+ },
+ "zh-yx-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yx-06": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 2,
+  "year_count": 2,
+  "score": 4,
+  "hit_categories": [
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-cy-01": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "zh-cy-02": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 1,
+  "year_count": 1,
+  "score": 1,
+  "hit_categories": [
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "zh-cy-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-cy-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-cy-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-cy-06": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-cy-07": {
+  "tier": "global_high",
+  "question_count": 10,
+  "category_count": 5,
+  "year_count": 3,
+  "score": 15,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-cy-08": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 3,
+  "year_count": 2,
+  "score": 6,
+  "hit_categories": [
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2026"
+  ]
+ },
+ "zh-cy-09": {
+  "tier": "global_high",
+  "question_count": 6,
+  "category_count": 3,
+  "year_count": 3,
+  "score": 9,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024",
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-cy-10": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 3,
+  "year_count": 1,
+  "score": 3,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "zh-gj-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-gj-02": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "zh-gj-03": {
+  "tier": "global_high",
+  "question_count": 6,
+  "category_count": 3,
+  "year_count": 3,
+  "score": 9,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024",
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-gj-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-gj-05": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2025"
+  ]
+ },
+ "zh-gj-06": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2025"
+  ]
+ },
+ "zh-gj-07": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2025"
+  ]
+ },
+ "zh-gj-08": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 1,
+  "year_count": 1,
+  "score": 1,
+  "hit_categories": [
+   "综合分析"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "zh-gj-09": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-02": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-03": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 3,
+  "year_count": 1,
+  "score": 3,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "zh-yf-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-06": {
+  "tier": "global_high",
+  "question_count": 10,
+  "category_count": 5,
+  "year_count": 3,
+  "score": 15,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2025",
+   "2026"
+  ]
+ },
+ "zh-yf-07": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-08": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "zh-yf-09": {
+  "tier": "medium",
+  "question_count": 3,
+  "category_count": 4,
+  "year_count": 1,
+  "score": 4,
+  "hit_categories": [
+   "宣传动员",
+   "应急应变",
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024"
+  ]
+ },
+ "dz-zz-01": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 4,
+  "year_count": 2,
+  "score": 8,
+  "hit_categories": [
+   "应急应变",
+   "组织管理",
+   "综合分析",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2024",
+   "2026"
+  ]
+ },
+ "dz-zz-02": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-04": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "应急应变",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-zz-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-06": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-07": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-08": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zz-09": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-02": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-06": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-07": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-yj-08": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-xc-01": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-02": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-03": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-04": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-05": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-06": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-xc-07": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "宣传动员",
+   "组织管理"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-01": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-02": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-03": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-04": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-05": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-06": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-dy-07": {
+  "tier": "detail_only",
+  "question_count": 1,
+  "category_count": 2,
+  "year_count": 1,
+  "score": 2,
+  "hit_categories": [
+   "组织管理",
+   "调查研究"
+  ],
+  "hit_years": [
+   "2026"
+  ]
+ },
+ "dz-gt-01": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-gt-02": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 2,
+  "year_count": 2,
+  "score": 4,
+  "hit_categories": [
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024",
+   "2025"
+  ]
+ },
+ "dz-gt-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-gt-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-gt-05": {
+  "tier": "detail_only",
+  "question_count": 2,
+  "category_count": 1,
+  "year_count": 2,
+  "score": 2,
+  "hit_categories": [
+   "组织管理"
+  ],
+  "hit_years": [
+   "2025",
+   "2026"
+  ]
+ },
+ "dz-gt-06": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zx-01": {
+  "tier": "medium",
+  "question_count": 2,
+  "category_count": 2,
+  "year_count": 2,
+  "score": 4,
+  "hit_categories": [
+   "组织管理",
+   "综合分析"
+  ],
+  "hit_years": [
+   "2024",
+   "2025"
+  ]
+ },
+ "dz-zx-02": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zx-03": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zx-04": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ },
+ "dz-zx-05": {
+  "tier": "detail_only",
+  "question_count": 0,
+  "category_count": 0,
+  "year_count": 0,
+  "score": 0,
+  "hit_categories": [],
+  "hit_years": []
+ }
+}

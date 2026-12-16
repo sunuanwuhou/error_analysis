@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { fetchMe, hasModule } from '@/api/authMe'
 import type { MeUser } from '@/lib/modules'
 import ModuleTabBar from '@/components/shell/ModuleTabBar.vue'
-import LegacyXingceFrame from '@/components/shell/LegacyXingceFrame.vue'
 import XingceWorkspacePage from '@/views/xingce/WorkspacePage.vue'
 import SuiteBankPage from '@/views/xingce/SuiteBankPage.vue'
 import ExamInsightPage from '@/views/xingce/ExamInsightPage.vue'
@@ -57,7 +56,6 @@ onMounted(async () => {
     }
     me.value = res.user
     if (hasModule(res.user, 'xingce')) {
-      markPanelMounted('legacy_xingce')
       markPanelMounted('xingce_vue')
       void useXingceStore().load()
     }
@@ -77,13 +75,6 @@ onMounted(async () => {
     <template v-else>
       <ModuleTabBar :user="me" />
       <main class="app-shell__main">
-        <div
-          v-if="mountedPanels.has('legacy_xingce')"
-          :class="panelClass('legacy_xingce')"
-        >
-          <LegacyXingceFrame :active="activePanel === 'legacy_xingce'" />
-        </div>
-
         <div
           v-if="mountedPanels.has('xingce_vue')"
           :class="panelClass('xingce_vue')"

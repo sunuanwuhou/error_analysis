@@ -10,7 +10,7 @@ export const PORTAL_MODULE_KEYS: PortalModuleKey[] = [
 ]
 
 export const MODULE_LABELS: Record<PortalModuleKey, string> = {
-  xingce: '旧版行测',
+  xingce: '行测',
   xingce_suite: '套卷练习',
   xingce_bank_drill: '套卷模块练',
   shenlun: '申论',

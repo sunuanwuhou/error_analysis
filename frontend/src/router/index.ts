@@ -38,6 +38,8 @@ const router = createRouter({
           path: 'legacy-xingce',
           name: 'LegacyXingce',
           component: routePlaceholder,
+          // 2026-12-10: 旧版行测入口已移除，手动访问旧路由时重定向到 Vue 行测
+          redirect: { name: 'XingceWorkspace' },
         },
         {
           path: 'xingce/workspace',
@@ -88,6 +90,8 @@ const router = createRouter({
           path: 'admin',
           name: 'AdminUsers',
           component: routePlaceholder,
+          // 2026-12-10: 「管理」入口已移除，手动访问旧路由时重定向到 Vue 行测
+          redirect: { name: 'XingceWorkspace' },
         },
       ],
     },

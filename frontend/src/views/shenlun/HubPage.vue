@@ -127,6 +127,59 @@ const listError = ref<string | null>(null)
 const searchQuery = ref('')
 const deletingId = ref<string | null>(null)
 
+// 「编辑题目」弹窗状态
+const editingRow = ref<SourceSummary | null>(null)
+const editQuestion = ref('')
+const editMaterial = ref('')
+const editYear = ref('')
+const editProvince = ref('')
+const editSuiteType = ref('')
+const editSaving = ref(false)
+const editError = ref<string | null>(null)
+
+function openEditSource(row: SourceSummary, ev: Event) {
+  ev.stopPropagation()
+  editingRow.value = row
+  editQuestion.value = row.question_text_raw ?? ''
+  editMaterial.value = row.material_text_raw ?? ''
+  editYear.value = row.paper_year ?? ''
+  editProvince.value = row.paper_province ?? ''
+  editSuiteType.value = row.paper_suite_type ?? ''
+  editError.value = null
+}
+
+function closeEditSource() {
+  if (editSaving.value) return
+  editingRow.value = null
+  editError.value = null
+}
+
+async function saveEditSource() {
+  const row = editingRow.value
+  if (!row || editSaving.value) return
+  if (!editQuestion.value.trim() && !editMaterial.value.trim()) {
+    editError.value = '题干与材料不能同时为空'
+    return
+  }
+  editSaving.value = true
+  editError.value = null
+  try {
+    await shenlunApi.patchSource(row.id, {
+      question_text_raw: editQuestion.value,
+      material_text_raw: editMaterial.value,
+      paper_year: editYear.value,
+      paper_province: editProvince.value,
+      paper_suite_type: editSuiteType.value,
+    })
+    editingRow.value = null
+    await loadTopicList(selectedNodeId.value)
+  } catch (e) {
+    editError.value = (e as Error).message || '保存失败'
+  } finally {
+    editSaving.value = false
+  }
+}
+
 const topicListFilter = ref<'all' | 'reviewed' | 'has_issues'>('all')
 const issueStats = ref<IssueStats | null>(null)
 const topicIssueTagFilter = ref('')
@@ -625,12 +678,62 @@ function statusLabel(row: SourceSummary): string {
                 >
                   {{ copyBlinkId === row.id ? '已复制' : '复制题目' }}
                 </button>
+                <button
+                  type="button"
+                  class="hub-row-del"
+                  title="编辑题干与材料"
+                  @click.stop="openEditSource(row, $event)"
+                >
+                  编辑
+                </button>
                 <span class="hub-row-go">打开 →</span>
               </div>
             </li>
           </ul>
         </template>
       </main>
+    </div>
+
+    <!-- 编辑题目弹窗 -->
+    <div v-if="editingRow" class="edit-backdrop" @click.self="closeEditSource">
+      <div class="edit-modal" role="dialog" aria-modal="true" aria-label="编辑题目">
+        <div class="edit-head">
+          <h3>编辑题目</h3>
+          <button type="button" class="edit-close" :disabled="editSaving" @click="closeEditSource">×</button>
+        </div>
+        <div class="edit-body">
+          <label class="edit-field">
+            <span>题干</span>
+            <textarea v-model="editQuestion" class="edit-textarea edit-textarea--q" placeholder="题干（可留空，以材料为主）" />
+          </label>
+          <label class="edit-field">
+            <span>材料</span>
+            <textarea v-model="editMaterial" class="edit-textarea edit-textarea--m" placeholder="给定材料全文" />
+          </label>
+          <div class="edit-meta-row">
+            <label class="edit-field">
+              <span>年份</span>
+              <input v-model="editYear" class="edit-input" placeholder="如 2024" />
+            </label>
+            <label class="edit-field">
+              <span>省份</span>
+              <input v-model="editProvince" class="edit-input" placeholder="如 广东" />
+            </label>
+            <label class="edit-field">
+              <span>套卷类型</span>
+              <input v-model="editSuiteType" class="edit-input" placeholder="如 国考/省考" />
+            </label>
+          </div>
+          <p class="edit-hint">编辑会保留原记录的练习次数与复盘；若新内容与库中另一题完全相同，将被拒绝以避免重复。</p>
+          <p v-if="editError" class="edit-error">{{ editError }}</p>
+        </div>
+        <div class="edit-foot">
+          <button type="button" class="btn btn-secondary" :disabled="editSaving" @click="closeEditSource">取消</button>
+          <button type="button" class="btn btn-primary" :disabled="editSaving" @click="saveEditSource">
+            {{ editSaving ? '保存中…' : '保存修改' }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -1163,5 +1266,113 @@ function statusLabel(row: SourceSummary): string {
   font-size: 13px;
   color: #2563eb;
   font-weight: 600;
+}
+
+/* 编辑题目弹窗 */
+.edit-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(17, 24, 39, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.edit-modal {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+}
+.edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #eef0f3;
+}
+.edit-head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: #111827;
+}
+.edit-close {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  color: #9ca3af;
+  cursor: pointer;
+}
+.edit-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.edit-field > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+.edit-textarea,
+.edit-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 13px;
+  color: #111827;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.edit-textarea:focus,
+.edit-input:focus {
+  border-color: #2563eb;
+}
+.edit-textarea--q {
+  min-height: 70px;
+  resize: vertical;
+}
+.edit-textarea--m {
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.6;
+}
+.edit-meta-row {
+  display: flex;
+  gap: 12px;
+}
+.edit-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #9ca3af;
+  line-height: 1.5;
+}
+.edit-error {
+  margin: 0;
+  font-size: 13px;
+  color: #dc2626;
+}
+.edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid #eef0f3;
 }
 </style>

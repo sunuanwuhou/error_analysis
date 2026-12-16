@@ -711,70 +711,448 @@ def init_suite_bank_tables() -> None:
     migrate_suite_drill_exports()
 
 
-def init_interview_tables() -> None:
+def init_interview_boost_tables() -> None:
+    """提分面试系统（替换旧面试模块）的 5 张表。ID 与时间字段统一 TEXT，适配现有库风格。"""
     with get_conn() as conn:
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS interview_questions (
+            CREATE TABLE IF NOT EXISTS ib_tags (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL UNIQUE,
+              category TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_theory_modules (
+              id TEXT PRIMARY KEY,
+              parent_id TEXT NOT NULL DEFAULT '',
+              question_type TEXT NOT NULL,
+              mantra TEXT NOT NULL DEFAULT '',
+              skeleton_json TEXT NOT NULL DEFAULT '[]',
+              pitfalls TEXT NOT NULL DEFAULT '',
+              mastery_level INTEGER NOT NULL DEFAULT 0,
+              sort_order INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_corpus (
               id TEXT PRIMARY KEY,
               category TEXT NOT NULL,
-              difficulty INTEGER NOT NULL DEFAULT 2,
-              question_text TEXT NOT NULL,
-              framework TEXT NOT NULL DEFAULT '',
-              sample_answer TEXT NOT NULL DEFAULT '',
-              source TEXT NOT NULL DEFAULT '',
-              created_at TEXT NOT NULL
+              short_code TEXT NOT NULL DEFAULT '',
+              memory_hint TEXT NOT NULL DEFAULT '',
+              content TEXT NOT NULL DEFAULT '',
+              tags TEXT NOT NULL DEFAULT '[]',
+              usage_count INTEGER NOT NULL DEFAULT 0,
+              is_verified INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL DEFAULT ''
             )
             """
         )
         conn.execute(
             """
-            CREATE INDEX IF NOT EXISTS idx_interview_questions_category
-            ON interview_questions(category, created_at DESC)
+            CREATE TABLE IF NOT EXISTS ib_questions (
+              id TEXT PRIMARY KEY,
+              title TEXT NOT NULL,
+              region_year TEXT NOT NULL DEFAULT '',
+              theory_id TEXT NOT NULL DEFAULT '',
+              tags TEXT NOT NULL DEFAULT '[]',
+              reference_outline TEXT NOT NULL DEFAULT '',
+              sample_answer TEXT NOT NULL DEFAULT '',
+              is_benchmark INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        # 题目来源：gd_real 广东真题 / other_real 外省真题 / mock 模拟题
+        conn.execute(
+            """
+            ALTER TABLE ib_questions
+            ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'gd_real'
+            """
+        )
+        # v8：场景标签（多值）+ 状态（active/archived，模拟题归档不删）
+        conn.execute(
+            "ALTER TABLE ib_questions ADD COLUMN IF NOT EXISTS scene_tags TEXT NOT NULL DEFAULT '[]'"
+        )
+        conn.execute(
+            "ALTER TABLE ib_questions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'"
+        )
+        # v9：多参考答案（JSON 数组，每项 {label, source, text}）。网搜真题解析逐题填充。
+        conn.execute(
+            "ALTER TABLE ib_questions ADD COLUMN IF NOT EXISTS reference_answers TEXT NOT NULL DEFAULT '[]'"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_practice_records (
+              id TEXT PRIMARY KEY,
+              batch_id TEXT NOT NULL DEFAULT '',
+              question_id TEXT NOT NULL,
+              user_id TEXT NOT NULL DEFAULT '',
+              mode TEXT NOT NULL DEFAULT 'single',
+              time_spent_sec INTEGER NOT NULL DEFAULT 0,
+              outline_snapshot TEXT NOT NULL DEFAULT '',
+              clean_transcript TEXT NOT NULL DEFAULT '',
+              speech_stats TEXT NOT NULL DEFAULT '',
+              ai_review_report TEXT NOT NULL DEFAULT '',
+              decision_score INTEGER NOT NULL DEFAULT 0,
+              proficiency_tag TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'prepared',
+              updated_at TEXT NOT NULL DEFAULT ''
+            )
             """
         )
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS interview_practice_records (
+            CREATE INDEX IF NOT EXISTS idx_ib_corpus_verified
+            ON ib_corpus(is_verified, usage_count DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_ib_records_user_status
+            ON ib_practice_records(user_id, status, updated_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_ib_records_batch
+            ON ib_practice_records(batch_id)
+            """
+        )
+        # ---------- 理论知识库三块（纯知识点，无视频/无时间戳，来源仅纯文本溯源） ----------
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_exam_context (
+              id TEXT PRIMARY KEY,
+              scope TEXT NOT NULL DEFAULT 'global',
+              title TEXT NOT NULL,
+              content TEXT NOT NULL DEFAULT '',
+              source_note TEXT NOT NULL DEFAULT '',
+              sort_order INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_topic_guide (
+              id TEXT PRIMARY KEY,
+              question_type TEXT NOT NULL,
+              position INTEGER NOT NULL DEFAULT 0,
+              title TEXT NOT NULL DEFAULT '',
+              review_points TEXT NOT NULL DEFAULT '[]',
+              skeleton_json TEXT NOT NULL DEFAULT '[]',
+              high_score_points TEXT NOT NULL DEFAULT '[]',
+              pitfalls TEXT NOT NULL DEFAULT '[]',
+              templates_json TEXT NOT NULL DEFAULT '[]',
+              source_note TEXT NOT NULL DEFAULT '',
+              sort_order INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_argument_bank (
+              id TEXT PRIMARY KEY,
+              category TEXT NOT NULL,
+              title TEXT NOT NULL DEFAULT '',
+              content TEXT NOT NULL DEFAULT '',
+              applicable_types TEXT NOT NULL DEFAULT '[]',
+              tags TEXT NOT NULL DEFAULT '[]',
+              source_note TEXT NOT NULL DEFAULT '',
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              usage_count INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_ib_arg_category
+            ON ib_argument_bank(category, sort_order)
+            """
+        )
+        # 树形可编辑知识库（参考申论 Hub）：节点树 + 每节点一篇 md
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_knowledge_nodes (
               id TEXT PRIMARY KEY,
               user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-              question_id TEXT NOT NULL REFERENCES interview_questions(id) ON DELETE CASCADE,
-              my_answer TEXT NOT NULL DEFAULT '',
-              note TEXT NOT NULL DEFAULT '',
-              is_starred BOOLEAN NOT NULL DEFAULT FALSE,
-              practiced_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL,
-              UNIQUE (user_id, question_id)
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_interview_records_user_time
-            ON interview_practice_records(user_id, updated_at DESC)
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS interview_categories (
-              id TEXT PRIMARY KEY,
-              label TEXT NOT NULL UNIQUE,
+              parent_id TEXT NOT NULL DEFAULT '',
+              title TEXT NOT NULL,
               sort_order INTEGER NOT NULL DEFAULT 0,
-              created_at TEXT NOT NULL
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
             )
             """
         )
         conn.execute(
             """
-            CREATE INDEX IF NOT EXISTS idx_interview_categories_sort
-            ON interview_categories(sort_order ASC, created_at ASC)
+            CREATE INDEX IF NOT EXISTS idx_ib_kn_user_parent
+            ON ib_knowledge_nodes(user_id, parent_id, sort_order)
             """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_knowledge_notes (
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              node_id TEXT NOT NULL,
+              body_md TEXT NOT NULL DEFAULT '',
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (user_id, node_id)
+            )
+            """
+        )
+        # ---------- 引导训练：一次训练 = 一条 record + 每个步骤一条 step ----------
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_coaching_records (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              question_id TEXT NOT NULL DEFAULT '',
+              question_title TEXT NOT NULL DEFAULT '',
+              theory_id TEXT NOT NULL DEFAULT '',
+              source TEXT NOT NULL DEFAULT 'gd_real',
+              mode TEXT NOT NULL DEFAULT 'single',
+              status TEXT NOT NULL DEFAULT 'in_progress',
+              total_steps INTEGER NOT NULL DEFAULT 0,
+              done_steps INTEGER NOT NULL DEFAULT 0,
+              time_spent_sec INTEGER NOT NULL DEFAULT 0,
+              ai_report TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT '',
+              finished_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_coaching_user_time ON ib_coaching_records(user_id, created_at DESC)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_coaching_steps (
+              id TEXT PRIMARY KEY,
+              record_id TEXT NOT NULL REFERENCES ib_coaching_records(id) ON DELETE CASCADE,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              step_no INTEGER NOT NULL,
+              step_key TEXT NOT NULL DEFAULT '',
+              step_title TEXT NOT NULL DEFAULT '',
+              guide_question TEXT NOT NULL DEFAULT '',
+              hint TEXT NOT NULL DEFAULT '',
+              reference TEXT NOT NULL DEFAULT '',
+              example_ids TEXT NOT NULL DEFAULT '[]',
+              my_answer TEXT NOT NULL DEFAULT '',
+              time_spent_sec INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL DEFAULT '',
+              updated_at TEXT NOT NULL DEFAULT '',
+              UNIQUE(record_id, step_no)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_coaching_steps_record ON ib_coaching_steps(record_id, step_no)"
+        )
+        conn.execute(
+            """
+            ALTER TABLE ib_coaching_steps
+            ADD COLUMN IF NOT EXISTS reference TEXT NOT NULL DEFAULT ''
+            """
+        )
+        # 示范答案：训练时默认隐藏，用户主动点击才对照（先思考后看答案）
+        conn.execute(
+            """
+            ALTER TABLE ib_coaching_steps
+            ADD COLUMN IF NOT EXISTS model_answer TEXT NOT NULL DEFAULT ''
+            """
+        )
+
+        # 每题每步专属引导提示词：WorkBuddy 批量生成 + 可重复 seed，网页运行时只读
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_coaching_prompts (
+              id TEXT PRIMARY KEY,
+              question_id TEXT NOT NULL REFERENCES ib_questions(id) ON DELETE CASCADE,
+              step_no INTEGER NOT NULL,
+              topic_tags TEXT NOT NULL DEFAULT '[]',
+              guide_question TEXT NOT NULL DEFAULT '',
+              hint TEXT NOT NULL DEFAULT '',
+              reference TEXT NOT NULL DEFAULT '',
+              model_answer TEXT NOT NULL DEFAULT '',
+              example_ids TEXT NOT NULL DEFAULT '[]',
+              source TEXT NOT NULL DEFAULT 'workbuddy_batch',
+              version TEXT NOT NULL DEFAULT 'v1',
+              is_active INTEGER NOT NULL DEFAULT 1,
+              generated_at TEXT NOT NULL DEFAULT '',
+              UNIQUE(question_id, step_no, version)
+            )
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE ib_coaching_prompts
+            ADD COLUMN IF NOT EXISTS model_answer TEXT NOT NULL DEFAULT ''
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_coaching_prompts_q ON ib_coaching_prompts(question_id, step_no)"
+        )
+
+        # 会议纪要留存：上传腾讯会议导出的文档，提取正文留存，供后续 AI 分析
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_meeting_docs (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              title TEXT NOT NULL DEFAULT '',
+              meeting_date TEXT NOT NULL DEFAULT '',
+              source_name TEXT NOT NULL DEFAULT '',
+              file_name TEXT NOT NULL DEFAULT '',
+              file_ext TEXT NOT NULL DEFAULT '',
+              file_path TEXT NOT NULL DEFAULT '',
+              size_bytes INTEGER NOT NULL DEFAULT 0,
+              content_text TEXT NOT NULL DEFAULT '',
+              note TEXT NOT NULL DEFAULT '',
+              ai_report TEXT NOT NULL DEFAULT '',
+              ai_status TEXT NOT NULL DEFAULT 'pending',
+              created_at TEXT NOT NULL DEFAULT '',
+              updated_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_meeting_docs_user ON ib_meeting_docs(user_id, created_at DESC)"
+        )
+        # 缺口报告：WorkBuddy 离线生成 + 每晚推送到微信，网页可读
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ib_gap_reports (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT '',
+              period_start TEXT NOT NULL DEFAULT '',
+              period_end TEXT NOT NULL DEFAULT '',
+              report_slot TEXT NOT NULL DEFAULT '',
+              report_text TEXT NOT NULL DEFAULT '',
+              stats_json TEXT NOT NULL DEFAULT '{}',
+              pushed INTEGER NOT NULL DEFAULT 0,
+              pushed_at TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        # 兼容已存在的旧表：新增早晚时段字段
+        conn.execute(
+            "ALTER TABLE ib_gap_reports ADD COLUMN IF NOT EXISTS report_slot TEXT NOT NULL DEFAULT ''"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_gap_reports_user_time ON ib_gap_reports(user_id, created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_gap_reports_slot ON ib_gap_reports(user_id, period_start, report_slot)"
+        )
+        # 前端操作留痕：所有用户操作以事件流水落库，供离线分析/早晚报告用
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ib_activity_events (
+                 id TEXT PRIMARY KEY,
+                 user_id TEXT NOT NULL DEFAULT '',
+                 event_type TEXT NOT NULL DEFAULT '',
+                 event_data TEXT NOT NULL DEFAULT '{}',
+                 created_at TEXT NOT NULL DEFAULT ''
+               )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_activity_events_user_time ON ib_activity_events(user_id, created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_activity_events_type ON ib_activity_events(event_type, created_at DESC)"
+        )
+        # 答题拆解卡：每个题型每个骨架步骤「填什么/套用句式/常见坑」，WorkBuddy 离线生成、网页只读
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ib_answer_breakdown (
+                 theory_id TEXT NOT NULL,
+                 step_no INTEGER NOT NULL,
+                 step_title TEXT NOT NULL DEFAULT '',
+                 fill_in TEXT NOT NULL DEFAULT '',
+                 template TEXT NOT NULL DEFAULT '',
+                 pitfalls TEXT NOT NULL DEFAULT '',
+                 generated_at TEXT NOT NULL DEFAULT '',
+                 PRIMARY KEY (theory_id, step_no)
+               )"""
+        )
+        # 做法子弹库：按主题沉淀可直接口述的「做法句」，一条子弹可挂多个标签，
+        # 生成示范答案时按题干标签命中子弹，替代旧版按标签交集硬塞新闻案例。
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ib_bullet_library (
+                 id TEXT PRIMARY KEY,
+                 theme TEXT NOT NULL DEFAULT '',
+                 subcategory TEXT NOT NULL DEFAULT '',
+                 bullet TEXT NOT NULL DEFAULT '',
+                 case_themes TEXT NOT NULL DEFAULT '[]',
+                 tags TEXT NOT NULL DEFAULT '[]',
+                 theory_ids TEXT NOT NULL DEFAULT '[]',
+                 steps TEXT NOT NULL DEFAULT '[]',
+                 source TEXT NOT NULL DEFAULT '',
+                 is_verified INTEGER NOT NULL DEFAULT 1,
+                 created_at TEXT NOT NULL DEFAULT ''
+               )"""
+        )
+        # 兼容已建表：案例主题从 tags 中独立出来，避免把「案例主题」和「场景标签」混称
+        conn.execute(
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS case_themes TEXT NOT NULL DEFAULT '[]'"
+        )
+        # 案例：子弹可引用的具体素材（绿美广东、万里碧道等），与「场景」「标签」分开
+        conn.execute(
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS cases TEXT NOT NULL DEFAULT '[]'"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_bullets_tags ON ib_bullet_library(theme, subcategory)"
+        )
+        # v8 扁平子弹库：一条子弹 = 一句短做法 + 多标签；场景是标签不是归属。
+        # 做法 type=做法，论证 type=论证；旧字段 bullet/tags/steps 保留兼容。
+        for ddl in (
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS text TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT '做法'",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS scene_tags TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS topic_tags TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS act_tags TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS prove TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'",
+            "ALTER TABLE ib_bullet_library ADD COLUMN IF NOT EXISTS source_qid TEXT NOT NULL DEFAULT ''",
+        ):
+            conn.execute(ddl)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_bullets_type ON ib_bullet_library(type, status)"
+        )
+
+        # ===== 面试弹药库：三层卡片 + 语义来源打标（v7：steps 具体操作 + source_questions）=====
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ib_ammo_bullet (
+                bullet_id TEXT PRIMARY KEY,
+                scene TEXT NOT NULL DEFAULT '动作',
+                category TEXT NOT NULL DEFAULT '',
+                subnode TEXT NOT NULL DEFAULT '',
+                primary_node TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '',
+                hint TEXT NOT NULL DEFAULT '',
+                case_details TEXT NOT NULL DEFAULT '[]',
+                tags TEXT NOT NULL DEFAULT '[]',
+                freq_tier TEXT NOT NULL DEFAULT 'medium',
+                freq_stats TEXT NOT NULL DEFAULT '{}',
+                sort_order INT NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'active',
+                steps TEXT NOT NULL DEFAULT '[]',
+                source_questions TEXT NOT NULL DEFAULT '[]',
+                groups TEXT NOT NULL DEFAULT '[]'
+            )"""
+        )
+        # 兼容已有库：缺列则补
+        conn.execute("ALTER TABLE ib_ammo_bullet ADD COLUMN IF NOT EXISTS steps TEXT NOT NULL DEFAULT '[]'")
+        conn.execute("ALTER TABLE ib_ammo_bullet ADD COLUMN IF NOT EXISTS source_questions TEXT NOT NULL DEFAULT '[]'")
+        conn.execute("ALTER TABLE ib_ammo_bullet ADD COLUMN IF NOT EXISTS groups TEXT NOT NULL DEFAULT '[]'")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_ammo_scene_cat ON ib_ammo_bullet(scene, category, status)"
         )
         conn.commit()
 
-    from backend.services.interview_categories import seed_interview_categories_if_empty
-    from backend.services.interview_records import migrate_interview_practice_records_schema
 
-    migrate_interview_practice_records_schema()
-    seed_interview_categories_if_empty()
 
