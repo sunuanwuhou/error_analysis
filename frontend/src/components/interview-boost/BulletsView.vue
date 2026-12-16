@@ -177,6 +177,17 @@ function groupsText(b: AmmoBullet) {
   return (b.groups_list || []).map((g) => `${g.name} ${g.items.join(' ')}`).join(' ')
 }
 
+// 提纲标签：从完整做法里提炼短标签（默认显示），点开仍是完整原文，数据一字不动
+const OUTLINE_LEAD = /^(先点明|分别说清|用辩证|点明|落到|先讲|再讲|讲|说明|拆|补|建议|警惕|先安抚|表明态度|第一时间|收尾|收束|具体|明确|核心|关键)\s*[:：]?\s*/
+function outlineLabel(t: string): string {
+  const s = t.replace(OUTLINE_LEAD, '').trim()
+  const m = s.match(/^([^：:，,、；;]{2,12})[：:]/)
+  if (m) return m[1]
+  const first = s.split(/[,，;；、]/)[0].trim()
+  if (first.length >= 2 && first.length <= 12) return first
+  return s.slice(0, 11) + (s.length > 11 ? '…' : '')
+}
+
 const filteredBullets = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   // 全库搜索：标题/提示/做法/案例/真题/标签都搜，结果标注所属位置
@@ -324,7 +335,13 @@ function subCount(ids: string[]) {
             <div v-for="(g, gi) in b.groups_list" :key="gi" class="abl-group">
               <div class="abl-group-name">{{ g.name }}</div>
               <ol class="abl-group-items">
-                <li v-for="(it, ii) in g.items" :key="ii" class="abl-group-item">{{ it }}</li>
+                <li v-for="(it, ii) in g.items" :key="ii" class="abl-group-item">
+                  <details v-if="outlineLabel(it) !== it.trim()" class="abl-outline-item">
+                    <summary class="abl-outline-sum">{{ outlineLabel(it) }}</summary>
+                    <div class="abl-outline-full">{{ it }}</div>
+                  </details>
+                  <span v-else class="abl-outline-plain">{{ it }}</span>
+                </li>
               </ol>
             </div>
           </div>
@@ -460,6 +477,15 @@ function subCount(ids: string[]) {
 .abl-group-items { margin: 0; padding-left: 17px; }
 .abl-group-item { font-size: 12px; line-height: 1.6; color: #374151; padding: 1.5px 0; }
 .abl-group-item::marker { color: #2563eb; font-weight: 700; }
+/* 提纲化展示：默认短标签，点开看完整原文（数据不动） */
+.abl-outline-plain { color: #374151; }
+.abl-outline-item { font-size: 12px; }
+.abl-outline-sum { cursor: pointer; color: #047857; font-weight: 600; list-style: none; display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 1px 4px; }
+.abl-outline-sum::-webkit-details-marker { display: none; }
+.abl-outline-sum::before { content: "▸"; color: #10b981; font-size: 10px; transition: transform .15s; }
+.abl-outline-item[open] .abl-outline-sum::before { transform: rotate(90deg); }
+.abl-outline-sum:hover { background: #ecfdf5; }
+.abl-outline-full { margin: 3px 0 6px; padding: 6px 9px; background: #f0fdf4; border-left: 2px solid #a7f3d0; border-radius: 0 4px 4px 0; color: #475467; font-weight: 400; line-height: 1.6; }
 .abl-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .abl-expand { border: none; background: none; color: #1e3a8a; font-size: 12px; cursor: pointer; padding: 0; }
 .abl-drill { border: 1px solid #1e3a8a; background: #1e3a8a; color: #fff; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }

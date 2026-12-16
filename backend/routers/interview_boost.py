@@ -459,9 +459,16 @@ def draw_questions(
         if mode == "by_id":
             if not question_id:
                 raise HTTPException(status_code=422, detail="question_id required")
+            # 弹药库子弹里记的是题目 id 前 8 位短码（与解析表 answer_map 索引一致），
+            # 题库实际存 32 位完整 id：先精确匹配，再按前缀匹配短码。
             rows = conn.execute(
                 "SELECT * FROM ib_questions WHERE id=%s AND status='active'", (question_id,)
             ).fetchall()
+            if not rows and len(question_id) < 32:
+                rows = conn.execute(
+                    "SELECT * FROM ib_questions WHERE id LIKE %s AND status='active' ORDER BY id",
+                    (question_id + "%",),
+                ).fetchall()
         elif mode == "by_paper":
             if not paper:
                 raise HTTPException(status_code=422, detail="paper required")
@@ -522,6 +529,9 @@ def draw_questions(
         d.pop("reference_outline", None)  # 防剧透
         d["tags_list"] = _loads(r["tags"], [])
         d["scene_tags_list"] = _loads(r["scene_tags"], [])
+        # reference_answers 在库里是 JSON 文本，需转成数组返回；
+        # 否则前端 .length 拿到的是字符数（如 2431），显示成"解析 2431 份"。
+        d["reference_answers"] = _reference_answers(r)
         result.append(d)
     batch_id = ""
     if mode in ("exam3", "by_paper") and rows:

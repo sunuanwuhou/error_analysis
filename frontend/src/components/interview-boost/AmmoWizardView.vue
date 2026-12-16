@@ -293,7 +293,7 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
         <button class="aw-analysis-btn" @click="showReferenceAnswers = !showReferenceAnswers">
           {{ showReferenceAnswers ? '收起解析' : `查看解析（${q?.referenceAnswers.length || 0}份）` }}
         </button>
-        <span class="aw-analysis-tip">两份真题解析，先自己答完再对照</span>
+        <span class="aw-analysis-tip">先自己答完再对照解析</span>
       </div>
       <div v-if="showReferenceAnswers" class="aw-analysis">
         <article v-for="(ans, ai) in q?.referenceAnswers" :key="ai" class="aw-answer-card">

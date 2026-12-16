@@ -329,8 +329,6 @@ async function ammoDrill(questionId: string) {
     emit('ammoDrillConsumed')
     if (!res.questions.length) { msg.value = '找不到这道题，已返回题库。'; return }
     resumeId.value = ''
-    replayQuestionId.value = ''
-    sameTypeTarget.value && (sameTypeTarget.value = null)
     emit('resumeConsumed')
     showBank.value = false
     trainMode.value = 'coaching'
