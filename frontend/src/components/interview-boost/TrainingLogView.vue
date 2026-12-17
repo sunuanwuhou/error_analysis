@@ -41,6 +41,41 @@ const detailLoading = ref(false)
 const deleting = ref(false)
 const showRecordAnswers = ref(false) // 复盘详情：两份网搜真题解析，显式点击展开
 
+// 批量删除：勾选若干记录一次性清理，避免逐条点删除
+const batchMode = ref(false)
+const selectedIds = ref<Set<string>>(new Set())
+function toggleBatchMode() {
+  batchMode.value = !batchMode.value
+  selectedIds.value = new Set()
+  msg.value = ''
+}
+function isSelected(id: string) { return selectedIds.value.has(id) }
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+function groupAllSelected(g: LogGroup) {
+  return g.records.length > 0 && g.records.every((r) => selectedIds.value.has(r.id))
+}
+function toggleGroupSelect(g: LogGroup) {
+  const next = new Set(selectedIds.value)
+  const all = groupAllSelected(g)
+  for (const r of g.records) {
+    if (all) next.delete(r.id)
+    else next.add(r.id)
+  }
+  selectedIds.value = next
+}
+function allSelected() {
+  return records.value.length > 0 && records.value.every((r) => selectedIds.value.has(r.id))
+}
+function toggleSelectAll() {
+  if (allSelected()) selectedIds.value = new Set()
+  else selectedIds.value = new Set(records.value.map((r) => r.id))
+}
+
 const sourceLabel = (s: string) => ({ gd_real: '广东真题', other_real: '外省真题', mock: '模拟题' }[s] || '真题')
 const typeLabel = (id: string) => props.theory.find((t) => t.id === id)?.question_type || id
 function fmt(sec: number) {
@@ -195,6 +230,30 @@ async function removeRecord(r: CoachingRecord) {
   }
 }
 
+async function batchRemove() {
+  const ids = Array.from(selectedIds.value)
+  if (!ids.length) {
+    msg.value = '请先勾选要删除的训练记录。'
+    return
+  }
+  if (!window.confirm(`确定删除选中的 ${ids.length} 条训练记录？各步作答会一起清掉，无法恢复。`)) return
+  deleting.value = true
+  msg.value = ''
+  try {
+    const res = await api.deleteCoachingRecords(ids)
+    track('record_batch_delete', { count: ids.length, deleted: res.deleted })
+    if (active.value && ids.includes(active.value.id)) active.value = null
+    batchMode.value = false
+    selectedIds.value = new Set()
+    await load()
+    msg.value = `已删除 ${res.deleted} 条训练记录。`
+  } catch (e) {
+    msg.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    deleting.value = false
+  }
+}
+
 function weakHint(r: CoachingRecord): string {
   const steps = r.steps || []
   if (!steps.length) return ''
@@ -215,6 +274,9 @@ onMounted(() => { void loadAmmo(); void load() })
         <h2>今日训练</h2>
         <p>引导训练一步步的记录都在这里。点整条卡片或「查看复盘」，回看每一问、你当时的回答和参考要点，对照着就知道自己缺在哪。</p>
       </div>
+      <button class="tl-batch-toggle" :class="{ on: batchMode }" @click="toggleBatchMode">
+        {{ batchMode ? '退出批量' : '批量删除' }}
+      </button>
       <button class="tl-go" @click="emit('goPractice')">＋ 去练一道</button>
     </div>
 
@@ -230,23 +292,49 @@ onMounted(() => { void loadAmmo(); void load() })
       </div>
 
       <template v-else>
+        <div v-if="batchMode" class="tl-batch-bar">
+          <label class="tl-batch-check">
+            <input type="checkbox" :checked="allSelected()" @change="toggleSelectAll" />
+            全选全部
+          </label>
+          <span class="tl-batch-count">已选 {{ selectedIds.size }} 条</span>
+          <button class="tl-batch-del" :disabled="deleting || selectedIds.size === 0" @click="batchRemove">
+            删除选中{{ selectedIds.size ? `（${selectedIds.size}）` : '' }}
+          </button>
+        </div>
+
         <section v-for="g in groups" :key="g.key" class="tl-group">
           <button class="tl-group-head" @click="toggleGroup(g.key)">
             <span class="tl-caret" :class="{ open: isGroupOpen(g.key) }">▸</span>
+            <label v-if="batchMode" class="tl-batch-check" @click.stop>
+              <input type="checkbox" :checked="groupAllSelected(g)" @change="toggleGroupSelect(g)" />
+              全选本组
+            </label>
             <span class="tl-group-label">{{ g.label }}</span>
             <span class="tl-count">{{ g.records.length }} 条</span>
           </button>
           <div v-show="isGroupOpen(g.key)" class="tl-group-body">
-            <div v-for="r in g.records" :key="r.id" class="tl-card" @click="openDetail(r)">
+            <div
+              v-for="r in g.records"
+              :key="r.id"
+              class="tl-card"
+              :class="{ 'tl-card-selected': batchMode && isSelected(r.id) }"
+              @click="batchMode ? toggleSelect(r.id) : openDetail(r)"
+            >
               <div class="tl-card-top">
+                <label v-if="batchMode" class="tl-card-check" @click.stop>
+                  <input type="checkbox" :checked="isSelected(r.id)" @change="toggleSelect(r.id)" />
+                </label>
                 <span class="tl-src" :class="'src-' + r.source">{{ sourceLabel(r.source) }}</span>
                 <span class="tl-type">{{ typeLabel(r.theory_id) }}</span>
                 <span class="tl-time">{{ shortTime(r.created_at) }}</span>
                 <span class="tl-status" :class="{ done: r.status === 'finished' }">{{ r.status === 'finished' ? '已完成' : '进行中' }}</span>
                 <span v-if="r.has_diagnosis" class="tl-diagnosed">已诊断</span>
-                <button class="tl-review-btn" @click.stop="openDetail(r)">{{ r.status === 'finished' ? '查看复盘' : '看详情' }}</button>
-                <button v-if="r.status !== 'finished'" class="tl-resume-btn" @click.stop="resumeTraining(r)">▶ 继续练习</button>
-                <button class="tl-del-btn" :disabled="deleting" @click.stop="removeRecord(r)">删除</button>
+                <template v-if="!batchMode">
+                  <button class="tl-review-btn" @click.stop="openDetail(r)">{{ r.status === 'finished' ? '查看复盘' : '看详情' }}</button>
+                  <button v-if="r.status !== 'finished'" class="tl-resume-btn" @click.stop="resumeTraining(r)">▶ 继续练习</button>
+                  <button class="tl-del-btn" :disabled="deleting" @click.stop="removeRecord(r)">删除</button>
+                </template>
               </div>
               <div class="tl-card-title">{{ r.question_title }}</div>
               <div class="tl-card-meta">
@@ -360,6 +448,16 @@ onMounted(() => { void loadAmmo(); void load() })
 .tl-head h2 { margin: 0 0 6px; font-size: 18px; color: #1e3a8a; }
 .tl-head p { margin: 0; font-size: 13px; color: #6b7280; line-height: 1.6; max-width: 720px; }
 .tl-go { flex: 0 0 auto; padding: 9px 16px; border: none; border-radius: 8px; background: #1e3a8a; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+.tl-batch-toggle { flex: 0 0 auto; padding: 9px 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #4b5563; font-weight: 700; font-size: 13px; cursor: pointer; }
+.tl-batch-toggle:hover { border-color: #b91c1c; color: #b91c1c; }
+.tl-batch-toggle.on { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+.tl-batch-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+.tl-batch-count { font-size: 13px; color: #7f1d1d; font-weight: 600; }
+.tl-batch-del { margin-left: auto; padding: 7px 16px; border: 1px solid #b91c1c; background: #b91c1c; color: #fff; border-radius: 7px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.tl-batch-del:hover { background: #991b1b; }
+.tl-batch-del:disabled { opacity: .45; cursor: default; }
+.tl-batch-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4b5563; cursor: pointer; font-weight: 600; }
+.tl-batch-check input { width: 15px; height: 15px; cursor: pointer; accent-color: #b91c1c; }
 .tl-msg { background: #fffbeb; color: #92400e; padding: 8px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; border: 1px solid #fde68a; }
 .tl-empty { text-align: center; padding: 70px 20px; background: #fff; border-radius: 12px; border: 1px dashed #d8dde6; }
 .tl-empty-icon { font-size: 40px; color: #c7cfdd; }
@@ -374,6 +472,9 @@ onMounted(() => { void loadAmmo(); void load() })
 .tl-group-body { padding: 2px 0 4px; }
 .tl-card { background: #fff; border: 1px solid #eceff4; border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; transition: border-color .15s; }
 .tl-card:hover { border-color: #1e3a8a; }
+.tl-card-selected { border-color: #b91c1c; background: #fffafa; box-shadow: inset 3px 0 0 #b91c1c; }
+.tl-card-check { display: inline-flex; align-items: center; cursor: pointer; }
+.tl-card-check input { width: 17px; height: 17px; cursor: pointer; accent-color: #b91c1c; }
 .tl-card-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .tl-src { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; background: #eef2ff; color: #1e3a8a; }
 .tl-src.src-mock { background: #ecfdf5; color: #047857; }

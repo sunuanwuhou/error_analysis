@@ -45,6 +45,14 @@ def _reference_answers(q: Any) -> list[dict[str, Any]]:
     return [a for a in arr if isinstance(a, dict)]
 
 
+def _material(q: Any) -> str:
+    """题目配套的背景材料原文（材料结构化题），无则空串。"""
+    try:
+        return str(q["material"] or "") if "material" in q.keys() else ""
+    except Exception:
+        return ""
+
+
 def _user_id(user: dict[str, Any]) -> str:
     return str(user.get("id") or "")
 
@@ -148,6 +156,10 @@ class CoachingStepInput(BaseModel):
     my_answer: str = Field(default="", max_length=8000)
     time_spent_sec: int = Field(default=0, ge=0)
     example_ids: list[str] = Field(default_factory=list)
+
+
+class CoachingBatchDeleteInput(BaseModel):
+    record_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 # --------------------------- 初始化/统计 ---------------------------
@@ -378,7 +390,7 @@ def list_questions(
     with get_conn() as conn:
         rows = conn.execute(
             f"""SELECT q.id, q.title, q.region_year, q.theory_id, q.tags, q.source,
-                       q.reference_answers
+                       q.reference_answers, q.material
                 FROM ib_questions q{wsql}
                 ORDER BY q.region_year DESC, q.id""",
             tuple(params),
@@ -420,6 +432,7 @@ def list_questions(
             "source": str(r["source"] or "gd_real"),
             "tags_list": _loads(r["tags"], []),
             "reference_answers": _reference_answers(r),
+            "material": _material(r),
         }
         st = done_map.get(d["id"])
         d["practice_count"] = int(st["cnt"]) if st else 0
@@ -532,6 +545,7 @@ def draw_questions(
         # reference_answers 在库里是 JSON 文本，需转成数组返回；
         # 否则前端 .length 拿到的是字符数（如 2431），显示成"解析 2431 份"。
         d["reference_answers"] = _reference_answers(r)
+        d["material"] = _material(r)  # 背景材料原文（材料结构化题）
         result.append(d)
     batch_id = ""
     if mode in ("exam3", "by_paper") and rows:
@@ -1210,7 +1224,7 @@ def coaching_start(
     now = _now()
     with get_conn() as conn:
         q = conn.execute(
-            "SELECT id, title, theory_id, source, tags, scene_tags, reference_outline, reference_answers, sample_answer FROM ib_questions WHERE id=%s",
+            "SELECT id, title, theory_id, source, tags, scene_tags, reference_outline, reference_answers, sample_answer, material FROM ib_questions WHERE id=%s",
             (payload.question_id,),
         ).fetchone()
         if not q:
@@ -1290,6 +1304,7 @@ def coaching_start(
             "tags_list": _loads(q["tags"], []),
             "scene_tags_list": _loads(q["scene_tags"], []),
             "reference_answers": _reference_answers(q),
+            "material": _material(q),
         },
         "steps": step_rows,
     }
@@ -1311,7 +1326,7 @@ def coaching_resume(
         if not rec:
             raise HTTPException(status_code=404, detail="训练记录不存在")
         q = conn.execute(
-            "SELECT title, theory_id, source, tags, scene_tags, reference_answers, sample_answer FROM ib_questions WHERE id=%s",
+            "SELECT title, theory_id, source, tags, scene_tags, reference_answers, sample_answer, material FROM ib_questions WHERE id=%s",
             (rec["question_id"],),
         ).fetchone()
         step_rows = conn.execute(
@@ -1347,6 +1362,7 @@ def coaching_resume(
             "tags_list": _loads(q["tags"], []) if q else [],
             "scene_tags_list": _loads(q["scene_tags"], []) if q else [],
             "reference_answers": _reference_answers(q) if q else [],
+            "material": _material(q) if q else "",
         },
         "steps": steps,
     }
@@ -1515,6 +1531,37 @@ def delete_coaching_record(
         )
         conn.commit()
     return {"ok": True}
+
+
+@router.post("/coaching/records/batch-delete")
+def batch_delete_coaching_records(
+    payload: CoachingBatchDeleteInput,
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    """批量删除自己的训练记录；作答步骤一并清理，只删属于当前用户的，其他人的 id 忽略。"""
+    uid = _user_id(require_module(xingce_session, "interview"))
+    ids = list(dict.fromkeys([s for s in (str(x).strip() for x in payload.record_ids) if s]))
+    if not ids:
+        return {"ok": True, "deleted": 0}
+    placeholders = ",".join(["%s"] * len(ids))
+    with get_conn() as conn:
+        owned = conn.execute(
+            f"SELECT id FROM ib_coaching_records WHERE user_id=%s AND id IN ({placeholders})",
+            [uid, *ids],
+        ).fetchall()
+        owned_ids = [r["id"] for r in owned]
+        if owned_ids:
+            owned_ph = ",".join(["%s"] * len(owned_ids))
+            conn.execute(
+                f"DELETE FROM ib_coaching_steps WHERE user_id=%s AND record_id IN ({owned_ph})",
+                [uid, *owned_ids],
+            )
+            conn.execute(
+                f"DELETE FROM ib_coaching_records WHERE user_id=%s AND id IN ({owned_ph})",
+                [uid, *owned_ids],
+            )
+            conn.commit()
+    return {"ok": True, "deleted": len(owned_ids)}
 
 
 # --------------------------- 会议纪要留存 ---------------------------

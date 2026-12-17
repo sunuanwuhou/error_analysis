@@ -41,6 +41,7 @@ export interface BoostQuestion {
   tags_list: string[]
   scene_tags_list: string[]
   reference_outline: string
+  material?: string
   is_benchmark: number
   created_at: string
 }
@@ -484,6 +485,12 @@ export const interviewBoostApi = {
   deleteCoachingRecord(recordId: string) {
     return request<{ ok: boolean }>(`/coaching/record/${encodeURIComponent(recordId)}`, {
       method: 'DELETE',
+    })
+  },
+  deleteCoachingRecords(recordIds: string[]) {
+    return request<{ ok: boolean; deleted: number }>('/coaching/records/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ record_ids: recordIds }),
     })
   },
   saveOutline(data: {
