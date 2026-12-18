@@ -1,38 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { interviewBoostApi as api, type AmmoBullet, type AmmoTreeResult } from '@/api/interviewBoost'
+import { interviewBoostApi as api, type AmmoBullet } from '@/api/interviewBoost'
 
 const emit = defineEmits<{ ammoDrill: [questionId: string] }>()
 
 const loading = ref(true)
 const loadError = ref('')
-const scenes = ref<AmmoTreeResult['scenes']>([])
 const bullets = ref<AmmoBullet[]>([])
-const byTier = ref<Record<string, string[]>>({})
 const tierLabel = ref<Record<string, string>>({})
 const total = ref(0)
 
-const selectedScene = ref('')
-const selectedCategory = ref('')
-const selectedSubnode = ref('')
-const selectedPhase = ref('') // 动作类阶段筛选：事前 / 事中 / 事后
-const expandedScenes = ref<Set<string>>(new Set())
-const expandedCategories = ref<Set<string>>(new Set())
-const treeKeyword = ref('') // 左侧树搜索：场景 / 题型 / 节点 / 子弹标题
-const keyword = ref('') // 右侧子弹搜索
+const keyword = ref('') // 全库搜索
 const tierFilter = ref('')
 const expandedBullets = ref<Set<string>>(new Set())
 const answerMap = ref<Record<string, { label: string; source: string; text: string }[]>>({})
 const openQuestionId = ref('') // 当前展开解析的真题 id（手风琴，一次一道）
 
-// 答题动线视图：按教练主链把子弹归位（纯前端映射，不改数据）
-type ViewMode = 'chain' | 'tree'
-const viewMode = ref<ViewMode>('chain')
+// 答题动线：按教练主链把子弹归位（纯前端映射，不改数据）
 const selectedChain = ref('')
-function setView(mode: ViewMode) {
-  viewMode.value = mode
-  try { localStorage.setItem('abl_view_mode', mode) } catch { /* ignore */ }
-}
 const CHAIN: { key: string; label: string; kind: '分析' | '做事'; desc: string }[] = [
   { key: 'break', label: '① 破题 · 定调', kind: '分析', desc: '开头亮判断：引用 / 现象定位 / 表态 / 辩证两端 / 点破本质 / 名言递进' },
   { key: 'nature', label: '② 定性 · 挖深度', kind: '分析', desc: '给现象定性：精神价值 / 多元价值 / 人民性 / 深层解读 / 使用者主体' },
@@ -45,7 +30,7 @@ const CHAIN: { key: string; label: string; kind: '分析' | '做事'; desc: stri
   { key: 'do_during', label: '⑨ 做事 · 事中处置', kind: '做事', desc: '进行中：帮扶 / 办活动 / 公平安全 / 控险止损 / 分类处置 等' },
   { key: 'do_after', label: '⑩ 做事 · 事后长效', kind: '做事', desc: '收尾防反弹：长效机制（回访 / 巡查 / 动态评估）' },
 ]
-// 每颗子弹归到哪个环节：按 category + subnode 判断，和整理预览一致
+// 每颗子弹归到哪个环节：按 category + subnode 判断
 function slotOf(b: AmmoBullet): string {
   const c = b.category, s = b.subnode
   if (c === '开头') return 'break'
@@ -70,23 +55,10 @@ function selectChain(key: string) {
 onMounted(async () => {
   try {
     const data = await api.ammo()
-    scenes.value = data.scenes || []
     bullets.value = data.bullets || []
-    byTier.value = data.by_tier || {}
     tierLabel.value = data.tier_label || {}
     total.value = data.total || 0
     answerMap.value = data.answer_map || {}
-    if (scenes.value.length) {
-      selectedScene.value = scenes.value[0].name
-      expandedScenes.value = new Set([selectedScene.value])
-      if (scenes.value[0].categories.length) {
-        selectedCategory.value = scenes.value[0].categories[0].name
-      }
-    }
-    try {
-      const saved = localStorage.getItem('abl_view_mode') as ViewMode | null
-      if (saved === 'tree' || saved === 'chain') viewMode.value = saved
-    } catch { /* ignore */ }
     if (!selectedChain.value && CHAIN.length) selectedChain.value = CHAIN[0].key
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
@@ -95,56 +67,11 @@ onMounted(async () => {
   }
 })
 
-function toggleScene(name: string) {
-  selectedScene.value = name
-  selectedCategory.value = ''
-  selectedSubnode.value = ''
-  selectedPhase.value = ''
-  tierFilter.value = ''
-  const s = new Set(expandedScenes.value)
-  if (s.has(name)) s.delete(name)
-  else s.add(name)
-  expandedScenes.value = s
-}
-
-function toggleCategory(sceneName: string, catName: string) {
-  selectedScene.value = sceneName
-  selectedCategory.value = catName
-  selectedSubnode.value = ''
-  selectedPhase.value = ''
-  const key = `${sceneName}/${catName}`
-  const s = new Set(expandedCategories.value)
-  if (s.has(key)) s.delete(key)
-  else s.add(key)
-  expandedCategories.value = s
-}
-
-function selectSubnode(sceneName: string, catName: string, subName: string) {
-  selectedScene.value = sceneName
-  selectedCategory.value = catName
-  selectedSubnode.value = subName
-  selectedPhase.value = ''
-}
-
 function toggleBullet(id: string) {
   const s = new Set(expandedBullets.value)
   if (s.has(id)) s.delete(id)
   else s.add(id)
   expandedBullets.value = s
-}
-
-// 点阶段名：右侧筛出该阶段全部子弹（事前/事中/事后）
-function selectPhase(sceneName: string, catName: string, phaseName: string) {
-  selectedScene.value = sceneName
-  selectedCategory.value = catName
-  selectedSubnode.value = ''
-  selectedPhase.value = phaseName
-  const key = `${sceneName}/${catName}/${phaseName}`
-  if (!expandedPhases.value.has(key)) {
-    const s = new Set(expandedPhases.value)
-    s.add(key)
-    expandedPhases.value = s
-  }
 }
 
 function questionAnswers(id: string) {
@@ -162,62 +89,7 @@ function drillBullet(b: AmmoBullet) {
   emit('ammoDrill', String(hq[0].id))
 }
 
-// 动作类：事前/事中/事后 阶段展开状态
-const expandedPhases = ref<Set<string>>(new Set())
-function phaseExpanded(key: string) {
-  return !!treeKeyword.value.trim() || expandedPhases.value.has(key)
-}
-function togglePhase(scene: string, cat: string, phaseName: string) {
-  const key = `${scene}/${cat}/${phaseName}`
-  const s = new Set(expandedPhases.value)
-  if (s.has(key)) s.delete(key)
-  else s.add(key)
-  expandedPhases.value = s
-  // 点阶段即筛选右侧该阶段全部子弹
-  if (selectedPhase.value === phaseName && selectedCategory.value === cat) {
-    selectedPhase.value = '' // 再点一次取消阶段筛选
-  } else {
-    selectPhase(scene, cat, phaseName)
-  }
-}
-
-const bulletMap = computed(() => new Map(bullets.value.map((b) => [b.bullet_id, b])))
-
-// 左侧树搜索：命中场景/题型/节点名，或命中该节点下子弹的标题/提示/标签。
-const filteredScenes = computed<AmmoTreeResult['scenes']>(() => {
-  const kw = treeKeyword.value.trim().toLowerCase()
-  if (!kw) return scenes.value
-  const out: AmmoTreeResult['scenes'] = []
-  for (const root of scenes.value) {
-    const sceneHit = root.name.toLowerCase().includes(kw)
-    const cats: AmmoTreeResult['scenes'][number]['categories'] = []
-    for (const cat of root.categories) {
-      const catHit = sceneHit || cat.name.toLowerCase().includes(kw)
-      const subs: AmmoTreeResult['scenes'][number]['categories'][number]['subnodes'] = []
-      for (const sub of cat.subnodes) {
-        const subHit = catHit || sub.name.toLowerCase().includes(kw) || sub.bullet_ids.some((id) => {
-          const b = bulletMap.value.get(id)
-          return !!b && [b.title, b.hint, ...b.tags_list, ...(b.steps_list || []), groupsText(b)].join(' ').toLowerCase().includes(kw)
-        })
-        if (subHit) subs.push(sub)
-      }
-      if (catHit || subs.length) {
-        cats.push({ ...cat, subnodes: catHit && !subs.length ? cat.subnodes : subs })
-      }
-    }
-    if (cats.length) out.push({ ...root, categories: cats })
-  }
-  return out
-})
-
-function sceneExpanded(name: string) {
-  return !!treeKeyword.value.trim() || expandedScenes.value.has(name)
-}
-function categoryExpanded(key: string) {
-  return !!treeKeyword.value.trim() || expandedCategories.value.has(key)
-}
-
-// 搜索模式：有关键词时忽略左侧树选择，做全库搜索
+// 搜索模式：有关键词时做全库搜索
 const isSearching = computed(() => !!keyword.value.trim())
 
 function groupsText(b: AmmoBullet) {
@@ -235,58 +107,41 @@ function outlineLabel(t: string): string {
   return s.slice(0, 11) + (s.length > 11 ? '…' : '')
 }
 
+// 全库搜索：标题/提示/做法/案例/真题/标签都搜
 const filteredBullets = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  // 全库搜索：标题/提示/做法/案例/真题/标签都搜，结果标注所属位置
-  if (kw) {
-    let list = bullets.value.filter((b) =>
-      [b.title, b.hint, b.primary_node, b.subnode, b.scene, b.category, ...b.tags_list,
-       ...b.case_details_list.map((c) => c.topic + ' ' + c.detail),
-       ...(b.steps_list || []), groupsText(b),
-       ...(b.freq_stats?.hit_questions || []).map((h) => h.title || '')]
-        .join(' ')
-        .toLowerCase()
-        .includes(kw),
-    )
-    if (tierFilter.value) list = list.filter((b) => b.freq_tier === tierFilter.value)
-    return list
-  }
-  // 树选择模式
-  let list = bullets.value
-  if (selectedScene.value) list = list.filter((b) => b.scene === selectedScene.value)
-  if (selectedCategory.value) list = list.filter((b) => b.category === selectedCategory.value)
-  if (selectedPhase.value) list = list.filter((b) => b.subnode.startsWith(selectedPhase.value + '·'))
-  if (selectedSubnode.value) list = list.filter((b) => b.subnode === selectedSubnode.value)
+  if (!kw) return []
+  let list = bullets.value.filter((b) =>
+    [b.title, b.hint, b.primary_node, b.subnode, b.scene, b.category, ...b.tags_list,
+     ...b.case_details_list.map((c) => c.topic + ' ' + c.detail),
+     ...(b.steps_list || []), groupsText(b),
+     ...(b.freq_stats?.hit_questions || []).map((h) => h.title || '')]
+      .join(' ')
+      .toLowerCase()
+      .includes(kw),
+  )
   if (tierFilter.value) list = list.filter((b) => b.freq_tier === tierFilter.value)
   return list
 })
 
-// 动线视图：把全部子弹按 10 环节分组
+// 把全部子弹按 10 环节分组
 const chainGroups = computed(() => CHAIN.map((c) => ({
   ...c,
   bullets: bullets.value.filter((b) => slotOf(b) === c.key),
 })))
-const chainBullets = computed(() => chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || [])
-
-const headTitle = computed(() => {
-  if (viewMode.value === 'chain') {
-    if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
-    const g = CHAIN.find((c) => c.key === selectedChain.value)
-    return g ? g.label : '答题动线'
-  }
-  if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
-  if (selectedPhase.value) return `${selectedCategory.value} · ${selectedPhase.value}阶段`
-  if (selectedSubnode.value) return `${selectedCategory.value} · ${selectedSubnode.value}`
-  if (selectedCategory.value) return `${selectedScene.value} · ${selectedCategory.value}`
-  return selectedScene.value ? `${selectedScene.value} · 全部子弹` : '弹药库'
+const chainBullets = computed(() => {
+  const list = chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || []
+  return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
 })
 
-// 卡片网格的最终数据源：动线模式看当前环节，分类树模式看树筛选结果
-const shownBullets = computed(() => viewMode.value === 'chain' ? chainBullets.value : filteredBullets.value)
+const headTitle = computed(() => {
+  if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
+  const g = CHAIN.find((c) => c.key === selectedChain.value)
+  return g ? g.label : '答题动线'
+})
 
-function subCount(ids: string[]) {
-  return ids.length
-}
+// 卡片网格数据源：搜索时看全库命中，平时看当前环节
+const shownBullets = computed(() => isSearching.value ? filteredBullets.value : chainBullets.value)
 </script>
 
 <template>
@@ -294,82 +149,12 @@ function subCount(ids: string[]) {
     <div v-if="loading" class="abl-empty">正在加载弹药库…</div>
     <div v-else-if="loadError" class="abl-empty">加载失败：{{ loadError }}</div>
     <div v-else class="abl-layout">
-      <div class="abl-viewbar">
-        <button class="abl-viewtab" :class="{ active: viewMode === 'chain' }" @click="setView('chain')">答题动线</button>
-        <button class="abl-viewtab" :class="{ active: viewMode === 'tree' }" @click="setView('tree')">原分类树</button>
-        <span class="abl-viewhint">{{ viewMode === 'chain' ? '按教练主链归位：破题→定性→意义→问题→对策→结尾 / 事前→事中→事后' : '场景 → 题型 → 节点（系统原分类，未改动）' }}</span>
-      </div>
-      <aside class="abl-tree" v-if="viewMode === 'tree'">
-        <div class="abl-tree-head">
-          <h3>弹药库</h3>
-          <span class="abl-total">{{ total }} 颗</span>
-        </div>
-        <input v-model="treeKeyword" class="abl-tree-search" type="search" placeholder="搜场景 / 题型 / 节点 / 子弹…" />
-        <div v-if="treeKeyword && !filteredScenes.length" class="abl-tree-nomatch">没有匹配的节点</div>
-        <div v-for="root in filteredScenes" :key="root.name" class="abl-tree-group">
-          <div class="abl-tree-root" :class="{ active: selectedScene === root.name }" @click="toggleScene(root.name)">
-            <span class="abl-root-title">{{ root.name }}</span>
-            <span class="abl-arrow">{{ sceneExpanded(root.name) ? '▾' : '▸' }}</span>
-          </div>
-          <template v-if="sceneExpanded(root.name)">
-            <div v-for="cat in root.categories" :key="cat.name" class="abl-tree-group abl-tree-group-l2">
-              <div class="abl-tree-child">
-                <span class="abl-tree-line"></span>
-                <span class="abl-child-num">└</span>
-                <span
-                  class="abl-child-title"
-                  :class="{ active: selectedScene === root.name && selectedCategory === cat.name && !selectedSubnode }"
-                  @click="toggleCategory(root.name, cat.name)"
-                >{{ cat.name }} <em>{{ cat.subnodes.reduce((n, s) => n + s.bullet_ids.length, 0) }}</em> <span class="abl-arrow">{{ categoryExpanded(`${root.name}/${cat.name}`) ? '▾' : '▸' }}</span></span>
-              </div>
-              <template v-if="categoryExpanded(`${root.name}/${cat.name}`)">
-                <!-- 动作类：事前/事中/事后 阶段中间层 -->
-                <template v-if="cat.phases?.length">
-                  <div v-for="phase in cat.phases" :key="phase.name" class="abl-phase-group">
-                    <div class="abl-tree-child abl-tree-child-l3 abl-phase-head">
-                      <span class="abl-tree-line"></span>
-                      <span class="abl-phase-name"
-                        :class="{ active: selectedPhase === phase.name && selectedCategory === cat.name }"
-                        @click="togglePhase(root.name, cat.name, phase.name)">
-                        <span class="abl-arrow">{{ phaseExpanded(`${root.name}/${cat.name}/${phase.name}`) ? '▾' : '▸' }}</span>
-                        {{ phase.name }} <em>{{ phase.subnodes.reduce((n, s) => n + s.bullet_ids.length, 0) }}</em>
-                      </span>
-                    </div>
-                    <template v-if="phaseExpanded(`${root.name}/${cat.name}/${phase.name}`)">
-                      <div v-for="sub in phase.subnodes" :key="sub.full_name || sub.name" class="abl-tree-child abl-tree-child-l4">
-                        <span
-                          class="abl-child-title"
-                          :class="{ active: selectedScene === root.name && selectedCategory === cat.name && selectedSubnode === (sub.full_name || sub.name) }"
-                          @click="selectSubnode(root.name, cat.name, sub.full_name || sub.name)"
-                        >{{ sub.name }} <em>{{ subCount(sub.bullet_ids) }}</em></span>
-                      </div>
-                    </template>
-                  </div>
-                  </template>
-                <!-- 综合/通用：直接列节点 -->
-                <template v-else>
-                  <div v-for="sub in cat.subnodes" :key="sub.name" class="abl-tree-child abl-tree-child-l3">
-                    <span class="abl-tree-line"></span>
-                    <span
-                      class="abl-child-title"
-                      :class="{ active: selectedScene === root.name && selectedCategory === cat.name && selectedSubnode === sub.name }"
-                      @click="selectSubnode(root.name, cat.name, sub.name)"
-                    >{{ sub.name }} <em>{{ subCount(sub.bullet_ids) }}</em></span>
-                  </div>
-                </template>
-              </template>
-            </div>
-          </template>
-        </div>
-        <p class="abl-tree-note">场景 → 题型 → 节点；动作类按事前 / 事中 / 事后分组，点阶段名看该阶段全部子弹。右侧搜索为全库搜索。</p>
-      </aside>
-
-      <aside class="abl-tree abl-chain-tree" v-else>
+      <aside class="abl-tree abl-chain-tree">
         <div class="abl-tree-head">
           <h3>答题动线</h3>
           <span class="abl-total">{{ total }} 颗</span>
         </div>
-        <p class="abl-chain-intro">按答题时"在哪一步用"归位，60 颗分成 10 环节。子弹内容与数据一字未改，可随时切回原分类树。</p>
+        <p class="abl-chain-intro">按答题时"在哪一步用"归位，60 颗分成 10 环节。子弹内容与数据一字未改。</p>
         <div class="abl-chain-group-label">综合分析题 →</div>
         <div
           v-for="g in chainGroups.slice(0, 7)"
@@ -394,16 +179,15 @@ function subCount(ids: string[]) {
           <span class="abl-chain-label">{{ g.label }}</span>
           <em>{{ g.bullets.length }}</em>
         </div>
-        <p class="abl-tree-note">依据陪练聊天里教练讲的两条主链归位；同一步里子弹并列，原文完整保留。</p>
+        <p class="abl-tree-note">依据陪练聊天里教练讲的两条主链归位；同一步里子弹并列，原文完整保留。下方搜索为全库搜索。</p>
       </aside>
 
       <section class="abl-list">
         <div class="abl-list-head">
           <div>
             <h2>{{ headTitle }}</h2>
-            <span v-if="viewMode === 'chain'" class="abl-list-sub">{{ CHAIN.find(c => c.key === selectedChain)?.desc }} · 本环节 {{ shownBullets.length }} 颗</span>
-            <span v-else-if="isSearching" class="abl-list-sub">全库搜索 · 命中 {{ filteredBullets.length }} 颗 · 每张卡片标注所属场景 / 题型 / 节点</span>
-            <span v-else class="abl-list-sub">共 {{ filteredBullets.length }} 颗子弹 · 做法按组常显 · 真题点击看解析</span>
+            <span v-if="isSearching" class="abl-list-sub">全库搜索 · 命中 {{ shownBullets.length }} 颗 · 每张卡片标注所属场景 / 题型 / 节点</span>
+            <span v-else class="abl-list-sub">{{ CHAIN.find(c => c.key === selectedChain)?.desc }} · 本环节 {{ shownBullets.length }} 颗</span>
           </div>
           <div class="abl-filters">
             <select v-model="tierFilter" class="abl-select">
@@ -508,11 +292,6 @@ function subCount(ids: string[]) {
 
 <style scoped>
 .abl-page { min-height: 400px; }
-.abl-viewbar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #e5e9f0; padding-bottom: 10px; flex-wrap: wrap; }
-.abl-viewtab { border: 1px solid #d8dde6; background: #fff; color: #6b7280; padding: 7px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
-.abl-viewtab:hover { border-color: #93c5fd; color: #1e3a8a; }
-.abl-viewtab.active { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
-.abl-viewhint { font-size: 12px; color: #9ca3af; margin-left: 6px; }
 .abl-layout { display: flex; gap: 24px; align-items: flex-start; }
 .abl-chain-intro { font-size: 11px; color: #6b7280; line-height: 1.6; margin: 0 4px 12px; padding: 9px 10px; background: #f8fafc; border-radius: 7px; }
 .abl-chain-group-label { font-size: 11px; font-weight: 700; color: #9ca3af; padding: 8px 6px 4px; }
