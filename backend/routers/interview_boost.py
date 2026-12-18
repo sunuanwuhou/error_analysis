@@ -162,6 +162,13 @@ class CoachingBatchDeleteInput(BaseModel):
     record_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
+class ChatDocInput(BaseModel):
+    title: str = Field(default="", max_length=120)
+    content: str = Field(min_length=1, max_length=200000)
+    chat_date: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=2000)
+
+
 # --------------------------- 初始化/统计 ---------------------------
 @router.get("/init")
 def boost_init(xingce_session: Optional[str] = Cookie(default=None)) -> dict[str, Any]:
@@ -1646,6 +1653,38 @@ async def upload_meeting_doc(
     }
 
 
+@router.post("/chat-docs")
+def create_chat_doc(
+    payload: ChatDocInput,
+    xingce_session: Optional[str] = Cookie(default=None),
+) -> dict[str, Any]:
+    """保存粘贴的聊天记录（纯文本），与会议纪要共用一张表，doc_type=chat。"""
+    uid = _user_id(require_module(xingce_session, "interview"))
+    content = payload.content.strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="聊天内容不能为空")
+    now = _now()
+    doc_id = _uid()
+    safe_title = (payload.title or "").strip() or "聊天记录"
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO ib_meeting_docs
+               (id, user_id, title, meeting_date, source_name, file_name, file_ext, file_path,
+                size_bytes, content_text, note, ai_report, ai_status, doc_type, created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, '', '', '', %s, %s, '', '', 'pending', 'chat', %s, %s)""",
+            (doc_id, uid, safe_title, payload.chat_date.strip(), "聊天记录",
+             len(content.encode("utf-8")), content, now, now),
+        )
+        conn.commit()
+    return {
+        "ok": True,
+        "id": doc_id,
+        "title": safe_title,
+        "char_count": len(content),
+        "created_at": now,
+    }
+
+
 @router.get("/meeting-docs")
 def list_meeting_docs(
     xingce_session: Optional[str] = Cookie(default=None),
@@ -1656,7 +1695,7 @@ def list_meeting_docs(
         rows = conn.execute(
             """SELECT id, title, meeting_date, source_name, file_name, file_ext, size_bytes,
                       length(content_text)::int char_count, left(content_text, 120) excerpt,
-                      note, ai_status, created_at, updated_at
+                      note, ai_status, doc_type, created_at, updated_at
                FROM ib_meeting_docs WHERE user_id=%s
                ORDER BY created_at DESC""",
             (uid,),

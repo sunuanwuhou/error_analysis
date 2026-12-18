@@ -22,6 +22,12 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const pickedFile = ref<File | null>(null)
 const dragging = ref(false)
 
+const savingChat = ref(false)
+const chatTitle = ref('')
+const chatDate = ref('')
+const chatContent = ref('')
+const chatNote = ref('')
+
 function notify(text: string, kind: 'info' | 'err' = 'info') {
   msg.value = text
   msgKind.value = kind
@@ -87,6 +93,37 @@ async function doUpload() {
   }
 }
 
+async function saveChat() {
+  if (!chatContent.value.trim()) {
+    notify('先粘贴聊天内容。', 'err')
+    return
+  }
+  savingChat.value = true
+  msg.value = ''
+  try {
+    const res = await api.createChatDoc({
+      title: chatTitle.value,
+      content: chatContent.value,
+      chat_date: chatDate.value,
+      note: chatNote.value,
+    })
+    track('chat_doc_save', { doc_id: res.id, char_count: res.char_count })
+    notify(`已保存聊天记录《${res.title}》，共 ${res.char_count} 字。点击左侧条目可查看原文。`)
+    chatTitle.value = ''
+    chatDate.value = ''
+    chatContent.value = ''
+    chatNote.value = ''
+    await loadDocs()
+    emit('changed')
+  } catch (e) {
+    notify(e instanceof Error ? e.message : String(e), 'err')
+  } finally {
+    savingChat.value = false
+  }
+}
+
+const isChat = (d: MeetingDoc | null) => !!d && d.doc_type === 'chat'
+
 async function openDoc(d: MeetingDoc) {
   try {
     const res = await api.meetingDoc(d.id)
@@ -130,8 +167,8 @@ onMounted(() => {
 <template>
   <div class="rv">
     <div class="rv-heading">
-      <h2 class="rv-h2">会议纪要 <span class="rv-count">{{ docs.length }}</span></h2>
-      <p class="rv-heading-sub">上传腾讯会议导出的纪要文档，提取正文留存；点击列表条目查看原文。</p>
+      <h2 class="rv-h2">复盘留存 <span class="rv-count">{{ docs.length }}</span></h2>
+      <p class="rv-heading-sub">会议纪要（上传文档）和聊天记录（粘贴文本）都存这里；点击列表条目查看原文。</p>
     </div>
 
     <div v-if="msg" class="rv-msg" :class="{ 'rv-msg-err': msgKind === 'err' }">{{ msg }}</div>
@@ -171,6 +208,20 @@ onMounted(() => {
         </button>
       </section>
 
+      <section class="rv-upload rv-chat">
+        <h3 class="rv-sec-title">保存一段聊天记录</h3>
+        <p class="rv-sec-sub">把微信/会议里的问答对话粘进来，原样留存。可先整理成「谁说：内容」逐行更清楚。</p>
+        <div class="rv-upload-fields">
+          <label>标题<input v-model="chatTitle" placeholder="如：12-18 综合分析题陪练" /></label>
+          <label>聊天日期<input v-model="chatDate" type="date" /></label>
+        </div>
+        <label class="rv-upload-note">聊天内容<textarea v-model="chatContent" rows="9" placeholder="逐行粘贴，例如：&#10;教练：破题→定性→意义→问题→对策→发展&#10;学员：都是这个流程吗？&#10;教练：是的，一定要讲问题"></textarea></label>
+        <label class="rv-upload-note">备注（可留空）<textarea v-model="chatNote" rows="2" placeholder="这段聊天练了什么、想重点提炼什么"></textarea></label>
+        <button class="rv-upload-btn" :disabled="savingChat || !chatContent.trim()" @click="saveChat">
+          {{ savingChat ? '保存中…' : '保存聊天记录' }}
+        </button>
+      </section>
+
       <div class="rv-layout">
         <section class="rv-list">
           <div
@@ -180,17 +231,18 @@ onMounted(() => {
             @click="openDoc(d)"
           >
             <div class="rv-item-top">
-              <span class="rv-tag rv-tag-doc">{{ d.file_ext.toUpperCase() }}</span>
+              <span v-if="isChat(d)" class="rv-tag rv-tag-chat">聊天</span>
+              <span v-else class="rv-tag rv-tag-doc">{{ d.file_ext.toUpperCase() || '纪要' }}</span>
               <span class="rv-date">{{ fmtDate(d.created_at) }}</span>
             </div>
             <p class="rv-title">{{ d.title }}</p>
             <div class="rv-item-meta">
               <span v-if="d.meeting_date">{{ d.meeting_date }}</span>
               <span>{{ d.char_count }} 字</span>
-              <span v-if="d.source_name">{{ d.source_name }}</span>
+              <span v-if="d.source_name && !isChat(d)">{{ d.source_name }}</span>
             </div>
           </div>
-          <p v-if="!docs.length" class="rv-empty">还没有会议纪要，上传一份先存着。</p>
+          <p v-if="!docs.length" class="rv-empty">还没有留存，上传一份纪要或粘贴一段聊天记录。</p>
         </section>
 
         <section class="rv-detail">
@@ -200,18 +252,18 @@ onMounted(() => {
               <button class="rv-del" @click="removeDoc(selectedDoc)">删除</button>
             </div>
             <div class="rv-doc-meta">
-              <span v-if="selectedDoc.meeting_date">会议日期 {{ selectedDoc.meeting_date }}</span>
+              <span v-if="selectedDoc.meeting_date">{{ isChat(selectedDoc) ? '聊天日期' : '会议日期' }} {{ selectedDoc.meeting_date }}</span>
               <span v-if="selectedDoc.source_name">来源 {{ selectedDoc.source_name }}</span>
-              <span>原文文件 {{ selectedDoc.file_name }}</span>
+              <span v-if="!isChat(selectedDoc) && selectedDoc.file_name">原文文件 {{ selectedDoc.file_name }}</span>
               <span>{{ selectedDoc.char_count }} 字</span>
             </div>
             <p v-if="selectedDoc.note" class="rv-doc-note">备注：{{ selectedDoc.note }}</p>
-            <h4 class="rv-subh">会议纪要正文</h4>
-            <p class="rv-doc-text">{{ selectedDoc.content_text || '（未提取到正文）' }}</p>
+            <h4 class="rv-subh">{{ isChat(selectedDoc) ? '聊天记录原文' : '会议纪要正文' }}</h4>
+            <p class="rv-doc-text">{{ selectedDoc.content_text || '（暂无正文）' }}</p>
           </template>
           <div v-else class="rv-detail-empty">
             <div class="rv-detail-icon">◎</div>
-            <p>从左侧选一份纪要，查看留存的原文。</p>
+            <p>从左侧选一份纪要或聊天记录，查看留存的原文。</p>
           </div>
         </section>
       </div>
@@ -229,6 +281,8 @@ onMounted(() => {
 .rv-msg-err { background: #fef2f2; color: #b91c1c; }
 .rv-meeting { display: flex; flex-direction: column; gap: 18px; }
 .rv-upload { background: #fff; border: 1px solid #eceff4; border-radius: 12px; padding: 20px 22px; box-shadow: 0 1px 4px rgba(30,58,138,.05); }
+.rv-chat { border-color: #a7f3d0; }
+.rv-chat .rv-sec-title { color: #047857; }
 .rv-sec-title { margin: 0 0 4px; font-size: 15px; color: #1e3a8a; }
 .rv-sec-sub { margin: 0 0 14px; font-size: 12px; color: #9ca3af; line-height: 1.6; }
 .rv-drop { border: 2px dashed #c7d2fe; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; background: #fafcff; transition: all .15s; }
@@ -257,6 +311,7 @@ onMounted(() => {
 .rv-item-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .rv-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
 .rv-tag-doc { background: #eef2ff; color: #1e3a8a; }
+.rv-tag-chat { background: #ecfdf5; color: #047857; }
 .rv-date { font-size: 11px; color: #9ca3af; }
 .rv-title { margin: 0 0 6px; font-size: 13px; color: #374151; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rv-item-meta { display: flex; gap: 10px; font-size: 11px; color: #9ca3af; flex-wrap: wrap; }

@@ -310,6 +310,7 @@ export interface MeetingDoc {
   excerpt: string
   note: string
   ai_status: string
+  doc_type?: string
   created_at: string
   updated_at: string
   content_text?: string
@@ -568,6 +569,12 @@ export const interviewBoostApi = {
       char_count: number
       created_at: string
     }>
+  },
+  createChatDoc(data: { title?: string; content: string; chat_date?: string; note?: string }) {
+    return request<{ ok: boolean; id: string; title: string; char_count: number; created_at: string }>('/chat-docs', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
   },
   meetingDocs() {
     return request<{ ok: boolean; docs: MeetingDoc[] }>('/meeting-docs')

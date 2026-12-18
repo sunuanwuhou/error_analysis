@@ -785,6 +785,10 @@ def init_interview_boost_tables() -> None:
         conn.execute(
             "ALTER TABLE ib_questions ADD COLUMN IF NOT EXISTS reference_answers TEXT NOT NULL DEFAULT '[]'"
         )
+        # 材料结构化题的背景材料原文（一套材料配多道题，逐题冗余存储便于抽题展示）
+        conn.execute(
+            "ALTER TABLE ib_questions ADD COLUMN IF NOT EXISTS material TEXT NOT NULL DEFAULT ''"
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS ib_practice_records (
@@ -1015,10 +1019,14 @@ def init_interview_boost_tables() -> None:
               note TEXT NOT NULL DEFAULT '',
               ai_report TEXT NOT NULL DEFAULT '',
               ai_status TEXT NOT NULL DEFAULT 'pending',
+              doc_type TEXT NOT NULL DEFAULT 'meeting',
               created_at TEXT NOT NULL DEFAULT '',
               updated_at TEXT NOT NULL DEFAULT ''
             )
             """
+        )
+        conn.execute(
+            "ALTER TABLE ib_meeting_docs ADD COLUMN IF NOT EXISTS doc_type TEXT NOT NULL DEFAULT 'meeting'"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_ib_meeting_docs_user ON ib_meeting_docs(user_id, created_at DESC)"
