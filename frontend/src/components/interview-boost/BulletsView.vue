@@ -25,6 +25,48 @@ const expandedBullets = ref<Set<string>>(new Set())
 const answerMap = ref<Record<string, { label: string; source: string; text: string }[]>>({})
 const openQuestionId = ref('') // 当前展开解析的真题 id（手风琴，一次一道）
 
+// 答题动线视图：按教练主链把子弹归位（纯前端映射，不改数据）
+type ViewMode = 'chain' | 'tree'
+const viewMode = ref<ViewMode>('chain')
+const selectedChain = ref('')
+function setView(mode: ViewMode) {
+  viewMode.value = mode
+  try { localStorage.setItem('abl_view_mode', mode) } catch { /* ignore */ }
+}
+const CHAIN: { key: string; label: string; kind: '分析' | '做事'; desc: string }[] = [
+  { key: 'break', label: '① 破题 · 定调', kind: '分析', desc: '开头亮判断：引用 / 现象定位 / 表态 / 辩证两端 / 点破本质 / 名言递进' },
+  { key: 'nature', label: '② 定性 · 挖深度', kind: '分析', desc: '给现象定性：精神价值 / 多元价值 / 人民性 / 深层解读 / 使用者主体' },
+  { key: 'meaning', label: '③ 讲意义', kind: '分析', desc: '分层讲价值：多主体 / 需求侧 / 三维比喻 / 破时空 / 产业基础 / 三保障' },
+  { key: 'problem', label: '④ 讲问题 · 挖成因', kind: '分析', desc: '理性看隐患：动力机制 / 供需矛盾 / 执行走样 / 观念升级' },
+  { key: 'solution', label: '⑤ 讲对策 · 开药方', kind: '分析', desc: '给解决办法：监管服务 / 多方协同 / 闭环管理 / 制度体系 等' },
+  { key: 'frame', label: '⑥ 贯穿骨架', kind: '分析', desc: '撑起整篇结构：知行理论 / 比喻骨架 / 三段对策 / 全过程防护' },
+  { key: 'ending', label: '⑦ 结尾 · 升华', kind: '分析', desc: '收束表态：青年升华 / 目标回扣' },
+  { key: 'do_before', label: '⑧ 做事 · 事前筹备', kind: '做事', desc: '开始前：调研 / 筹备 / 宣传 / 对接 / 接诉核实' },
+  { key: 'do_during', label: '⑨ 做事 · 事中处置', kind: '做事', desc: '进行中：帮扶 / 办活动 / 公平安全 / 控险止损 / 分类处置 等' },
+  { key: 'do_after', label: '⑩ 做事 · 事后长效', kind: '做事', desc: '收尾防反弹：长效机制（回访 / 巡查 / 动态评估）' },
+]
+// 每颗子弹归到哪个环节：按 category + subnode 判断，和整理预览一致
+function slotOf(b: AmmoBullet): string {
+  const c = b.category, s = b.subnode
+  if (c === '开头') return 'break'
+  if (c === '定性') return ['辩证破题', '本质定性', '名言破题'].includes(s) ? 'break' : 'nature'
+  if (c === '影响') return 'meaning'
+  if (c === '成因') return 'problem'
+  if (c === '药方') return 'solution'
+  if (c === '结尾') return 'ending'
+  if (c === '骨架') return 'frame'
+  if (c === '组织管理' || c === '应急应变') {
+    if (s.startsWith('事前')) return 'do_before'
+    if (s.startsWith('事中')) return 'do_during'
+    if (s.startsWith('事后')) return 'do_after'
+  }
+  return 'frame'
+}
+function selectChain(key: string) {
+  selectedChain.value = key
+  keyword.value = ''
+}
+
 onMounted(async () => {
   try {
     const data = await api.ammo()
@@ -41,6 +83,11 @@ onMounted(async () => {
         selectedCategory.value = scenes.value[0].categories[0].name
       }
     }
+    try {
+      const saved = localStorage.getItem('abl_view_mode') as ViewMode | null
+      if (saved === 'tree' || saved === 'chain') viewMode.value = saved
+    } catch { /* ignore */ }
+    if (!selectedChain.value && CHAIN.length) selectedChain.value = CHAIN[0].key
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -214,13 +261,28 @@ const filteredBullets = computed(() => {
   return list
 })
 
+// 动线视图：把全部子弹按 10 环节分组
+const chainGroups = computed(() => CHAIN.map((c) => ({
+  ...c,
+  bullets: bullets.value.filter((b) => slotOf(b) === c.key),
+})))
+const chainBullets = computed(() => chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || [])
+
 const headTitle = computed(() => {
+  if (viewMode.value === 'chain') {
+    if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
+    const g = CHAIN.find((c) => c.key === selectedChain.value)
+    return g ? g.label : '答题动线'
+  }
   if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
   if (selectedPhase.value) return `${selectedCategory.value} · ${selectedPhase.value}阶段`
   if (selectedSubnode.value) return `${selectedCategory.value} · ${selectedSubnode.value}`
   if (selectedCategory.value) return `${selectedScene.value} · ${selectedCategory.value}`
   return selectedScene.value ? `${selectedScene.value} · 全部子弹` : '弹药库'
 })
+
+// 卡片网格的最终数据源：动线模式看当前环节，分类树模式看树筛选结果
+const shownBullets = computed(() => viewMode.value === 'chain' ? chainBullets.value : filteredBullets.value)
 
 function subCount(ids: string[]) {
   return ids.length
@@ -232,7 +294,12 @@ function subCount(ids: string[]) {
     <div v-if="loading" class="abl-empty">正在加载弹药库…</div>
     <div v-else-if="loadError" class="abl-empty">加载失败：{{ loadError }}</div>
     <div v-else class="abl-layout">
-      <aside class="abl-tree">
+      <div class="abl-viewbar">
+        <button class="abl-viewtab" :class="{ active: viewMode === 'chain' }" @click="setView('chain')">答题动线</button>
+        <button class="abl-viewtab" :class="{ active: viewMode === 'tree' }" @click="setView('tree')">原分类树</button>
+        <span class="abl-viewhint">{{ viewMode === 'chain' ? '按教练主链归位：破题→定性→意义→问题→对策→结尾 / 事前→事中→事后' : '场景 → 题型 → 节点（系统原分类，未改动）' }}</span>
+      </div>
+      <aside class="abl-tree" v-if="viewMode === 'tree'">
         <div class="abl-tree-head">
           <h3>弹药库</h3>
           <span class="abl-total">{{ total }} 颗</span>
@@ -297,11 +364,45 @@ function subCount(ids: string[]) {
         <p class="abl-tree-note">场景 → 题型 → 节点；动作类按事前 / 事中 / 事后分组，点阶段名看该阶段全部子弹。右侧搜索为全库搜索。</p>
       </aside>
 
+      <aside class="abl-tree abl-chain-tree" v-else>
+        <div class="abl-tree-head">
+          <h3>答题动线</h3>
+          <span class="abl-total">{{ total }} 颗</span>
+        </div>
+        <p class="abl-chain-intro">按答题时"在哪一步用"归位，60 颗分成 10 环节。子弹内容与数据一字未改，可随时切回原分类树。</p>
+        <div class="abl-chain-group-label">综合分析题 →</div>
+        <div
+          v-for="g in chainGroups.slice(0, 7)"
+          :key="g.key"
+          class="abl-chain-item"
+          :class="{ active: selectedChain === g.key }"
+          @click="selectChain(g.key)"
+        >
+          <span class="abl-chain-kind an">分析</span>
+          <span class="abl-chain-label">{{ g.label }}</span>
+          <em>{{ g.bullets.length }}</em>
+        </div>
+        <div class="abl-chain-group-label">做事题 →</div>
+        <div
+          v-for="g in chainGroups.slice(7)"
+          :key="g.key"
+          class="abl-chain-item"
+          :class="{ active: selectedChain === g.key }"
+          @click="selectChain(g.key)"
+        >
+          <span class="abl-chain-kind doing">做事</span>
+          <span class="abl-chain-label">{{ g.label }}</span>
+          <em>{{ g.bullets.length }}</em>
+        </div>
+        <p class="abl-tree-note">依据陪练聊天里教练讲的两条主链归位；同一步里子弹并列，原文完整保留。</p>
+      </aside>
+
       <section class="abl-list">
         <div class="abl-list-head">
           <div>
             <h2>{{ headTitle }}</h2>
-            <span v-if="isSearching" class="abl-list-sub">全库搜索 · 命中 {{ filteredBullets.length }} 颗 · 每张卡片标注所属场景 / 题型 / 节点</span>
+            <span v-if="viewMode === 'chain'" class="abl-list-sub">{{ CHAIN.find(c => c.key === selectedChain)?.desc }} · 本环节 {{ shownBullets.length }} 颗</span>
+            <span v-else-if="isSearching" class="abl-list-sub">全库搜索 · 命中 {{ filteredBullets.length }} 颗 · 每张卡片标注所属场景 / 题型 / 节点</span>
             <span v-else class="abl-list-sub">共 {{ filteredBullets.length }} 颗子弹 · 做法按组常显 · 真题点击看解析</span>
           </div>
           <div class="abl-filters">
@@ -314,9 +415,9 @@ function subCount(ids: string[]) {
           </div>
         </div>
 
-        <div v-if="!filteredBullets.length" class="abl-empty">这个节点还没有子弹。</div>
+        <div v-if="!shownBullets.length" class="abl-empty">这个节点还没有子弹。</div>
         <div v-else class="abl-card-grid">
-        <article v-for="b in filteredBullets" :key="b.bullet_id" class="abl-card"
+        <article v-for="b in shownBullets" :key="b.bullet_id" class="abl-card"
           :class="{ 'abl-card-expanded': expandedBullets.has(b.bullet_id) }">
           <div class="abl-card-top">
             <span class="abl-card-id">{{ b.bullet_id }}</span>
@@ -407,7 +508,22 @@ function subCount(ids: string[]) {
 
 <style scoped>
 .abl-page { min-height: 400px; }
+.abl-viewbar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #e5e9f0; padding-bottom: 10px; flex-wrap: wrap; }
+.abl-viewtab { border: 1px solid #d8dde6; background: #fff; color: #6b7280; padding: 7px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.abl-viewtab:hover { border-color: #93c5fd; color: #1e3a8a; }
+.abl-viewtab.active { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
+.abl-viewhint { font-size: 12px; color: #9ca3af; margin-left: 6px; }
 .abl-layout { display: flex; gap: 24px; align-items: flex-start; }
+.abl-chain-intro { font-size: 11px; color: #6b7280; line-height: 1.6; margin: 0 4px 12px; padding: 9px 10px; background: #f8fafc; border-radius: 7px; }
+.abl-chain-group-label { font-size: 11px; font-weight: 700; color: #9ca3af; padding: 8px 6px 4px; }
+.abl-chain-item { display: flex; align-items: center; gap: 7px; padding: 9px 8px; border-radius: 7px; cursor: pointer; font-size: 13px; color: #374151; margin-bottom: 2px; }
+.abl-chain-item:hover { background: #f8f9fc; }
+.abl-chain-item.active { background: #eef2ff; color: #1e3a8a; font-weight: 700; }
+.abl-chain-kind { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; flex-shrink: 0; }
+.abl-chain-kind.an { background: #eef2ff; color: #4338ca; }
+.abl-chain-kind.doing { background: #ecfdf5; color: #047857; }
+.abl-chain-label { flex: 1; }
+.abl-chain-item em { font-style: normal; font-size: 11px; color: #9ca3af; }
 .abl-tree { flex: 0 0 284px; background: #fff; border: 1px solid #eceff4; border-radius: 10px; padding: 14px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; }
 .abl-tree-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 0 4px 10px; border-bottom: 1px solid #f0f1f4; margin-bottom: 8px; }
 .abl-tree-head h3 { margin: 0; font-size: 14px; color: #1e3a8a; }
