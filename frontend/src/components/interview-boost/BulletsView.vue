@@ -215,27 +215,32 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
             <span class="abl-primary">主节点：{{ b.primary_node }}</span>
           </div>
           <div class="abl-card-hint">{{ b.hint }}</div>
-          <!-- v9：做法按视角分组，常显 -->
-          <div v-if="b.groups_list?.length" class="abl-groups">
-            <div v-for="(g, gi) in b.groups_list" :key="gi" class="abl-group">
-              <div class="abl-group-name">{{ g.name }}</div>
-              <ol class="abl-group-items">
-                <li v-for="(it, ii) in g.items" :key="ii" class="abl-group-item">
-                  <details v-if="outlineLabel(it) !== it.trim()" class="abl-outline-item">
-                    <summary class="abl-outline-sum">{{ outlineLabel(it) }}</summary>
-                    <div class="abl-outline-full">{{ it }}</div>
-                  </details>
-                  <span v-else class="abl-outline-plain">{{ it }}</span>
-                </li>
+          <!-- 做法按视角分组，默认收起，点标题展开 -->
+          <details v-if="b.groups_list?.length" class="abl-groups-fold">
+            <summary class="abl-groups-fold-sum">做法要点 · {{ b.groups_list.length }} 组 / {{ b.groups_list.reduce((n, g) => n + g.items.length, 0) }} 条</summary>
+            <div class="abl-groups">
+              <div v-for="(g, gi) in b.groups_list" :key="gi" class="abl-group">
+                <div class="abl-group-name">{{ g.name }}</div>
+                <ol class="abl-group-items">
+                  <li v-for="(it, ii) in g.items" :key="ii" class="abl-group-item">
+                    <details v-if="outlineLabel(it) !== it.trim()" class="abl-outline-item">
+                      <summary class="abl-outline-sum">{{ outlineLabel(it) }}</summary>
+                      <div class="abl-outline-full">{{ it }}</div>
+                    </details>
+                    <span v-else class="abl-outline-plain">{{ it }}</span>
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </details>
+          <details v-else-if="b.steps_list?.length" class="abl-groups-fold">
+            <summary class="abl-groups-fold-sum">具体操作 · {{ b.steps_list.length }} 条</summary>
+            <div class="abl-steps">
+              <ol class="abl-steps-list">
+                <li v-for="(step, si) in b.steps_list" :key="si" class="abl-step">{{ step }}</li>
               </ol>
             </div>
-          </div>
-          <div v-else-if="b.steps_list?.length" class="abl-steps">
-            <div class="abl-steps-title">具体操作</div>
-            <ol class="abl-steps-list">
-              <li v-for="(step, si) in b.steps_list" :key="si" class="abl-step">{{ step }}</li>
-            </ol>
-          </div>
+          </details>
           <div class="abl-card-actions">
             <button class="abl-expand" @click="toggleBullet(b.bullet_id)">
               {{ expandedBullets.has(b.bullet_id) ? '收起案例与真题' : `展开案例 / 真题 (${b.case_details_list.length})` }}
@@ -365,8 +370,15 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-steps-list { margin: 0; padding-left: 18px; }
 .abl-step { font-size: 12px; line-height: 1.65; color: #374151; padding: 2px 0; }
 .abl-step::marker { color: #16a34a; font-weight: 700; }
-/* v9：做法按视角分组常显 */
-.abl-groups { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
+/* 做法分组默认收起 */
+.abl-groups-fold { margin-top: 10px; }
+.abl-groups-fold-sum { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #1e3a8a; background: #eef2ff; padding: 5px 10px; border-radius: 6px; }
+.abl-groups-fold-sum::-webkit-details-marker { display: none; }
+.abl-groups-fold-sum::before { content: "▸"; font-size: 10px; transition: transform .15s; }
+.abl-groups-fold[open] .abl-groups-fold-sum::before { transform: rotate(90deg); }
+.abl-groups-fold-sum:hover { background: #dbeafe; }
+/* v9：做法按视角分组 */
+.abl-groups { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
 .abl-group { background: #f8fafc; border: 1px solid #e8edf5; border-left: 3px solid #2563eb; border-radius: 6px; padding: 8px 10px 8px 12px; }
 .abl-group-name { font-size: 12px; font-weight: 700; color: #1e40af; margin-bottom: 4px; }
 .abl-group-items { margin: 0; padding-left: 17px; }
