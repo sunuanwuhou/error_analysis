@@ -562,9 +562,9 @@ onMounted(() => { void loadAmmo(); void load() })
 .tl-full-text { margin: 10px 0 0; font-size: 13px; line-height: 1.9; color: #374151; background: #f7f9fc; border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; }
 .tl-drawer-foot { font-size: 12px; color: #9ca3af; padding-top: 16px; }
 
-/* ==== 复盘整页化 + 顺序调整（2026-12-18）==== */
-.tl-mask { position: static; inset: auto; z-index: auto; background: transparent; display: block; padding: 0 8px 40px; color: inherit; }
-.tl-drawer { width: min(900px, 96vw); height: auto; min-height: 0; margin: 0 auto; overflow: visible; padding: 20px 26px 32px; display: flex; flex-direction: column; box-sizing: border-box; }
+/* ==== 复盘：遮罩居中弹窗 + 顺序调整（2026-12-18）==== */
+.tl-mask { position: fixed; inset: 0; z-index: 100; background: rgba(15,23,42,.5); display: flex; align-items: flex-start; justify-content: center; padding: 4vh 12px; color: #fff; font-size: 14px; overflow-y: auto; }
+.tl-drawer { width: min(960px, 96vw); height: auto; max-height: 92vh; margin: 0 auto; overflow-y: auto; padding: 22px 28px 30px; display: flex; flex-direction: column; box-sizing: border-box; background: #fff; border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,.35); }
 .tl-drawer > * { flex-shrink: 0; }
 .tl-drawer-head { order: 0; }
 .tl-drawer-meta { order: 1; }
