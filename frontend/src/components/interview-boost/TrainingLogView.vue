@@ -123,6 +123,9 @@ const detailHasPicks = computed(() =>
 )
 const detailOutline = computed(() => {
   if (!active.value) return ''
+  // 优先用后端拼好的三步同源示范稿（full_answer）；没有再回退到原来的词组提纲
+  const full = (active.value as any).full_answer
+  if (full && String(full).trim()) return String(full)
   const lines = [`【题目】${active.value.question_title}`]
   ;(active.value.steps || []).forEach((s, i) => {
     const { draft, picks } = parseStepAnswer(s.my_answer || '')
@@ -381,9 +384,9 @@ onMounted(() => { void loadAmmo(); void load() })
           最后一步「怎么做」就是答<strong>对策</strong>——政府、企业、个人各该怎么办。先看自己的回答，再主动点开对照示范，别倒着看。
         </div>
 
-        <div v-if="active.status === 'finished' && active.diagnosis_text" class="tl-diagnosis">
-          <div class="tl-diagnosis-title">🎯 我的答题诊断 <span>WorkBuddy 离线生成 · 仅对照本次作答</span></div>
-          <p>{{ active.diagnosis_text }}</p>
+        <div v-if="active.status === 'finished' && (active.reference_answers?.[0]?.text || active.diagnosis_text)" class="tl-diagnosis">
+          <div class="tl-diagnosis-title">📖 标准示范答案 <span>题库专家解析 · 成篇作答范本</span></div>
+          <p>{{ active.reference_answers?.[0]?.text || active.diagnosis_text }}</p>
         </div>
         <div v-else-if="active.status === 'finished'" class="tl-diagnosis pending">
           本次作答已留痕。内容诊断由 WorkBuddy 离线生成，生成后刷新页面即可在这里看到。
@@ -391,8 +394,8 @@ onMounted(() => { void loadAmmo(); void load() })
 
         <div v-if="detailHasPicks" class="tl-outline-block">
           <div class="tl-outline-head">
-            <strong>答题提纲</strong>
-            <button class="tl-outline-copy" @click="copyDetailOutline">{{ outlineCopied ? '✓ 已复制' : '复制提纲' }}</button>
+            <strong>示范答案</strong>
+            <button class="tl-outline-copy" @click="copyDetailOutline">{{ outlineCopied ? '✓ 已复制' : '复制示范' }}</button>
           </div>
           <pre>{{ detailOutline }}</pre>
         </div>
@@ -419,9 +422,13 @@ onMounted(() => { void loadAmmo(); void load() })
             </div>
           </div>
           <div class="tl-step-block">
-            <span class="tl-step-label ref">参考要点</span>
-            <p class="tl-step-ref">{{ s.reference || '（暂无参考要点）' }}</p>
+            <span class="tl-step-label ref">逐句对照 · 你的原句 / 问题 / 应该这么说</span>
+            <p class="tl-step-ref">{{ s.reference || '（暂无对照）' }}</p>
           </div>
+        </div>
+
+        <div v-if="active.status === 'finished' && (active as any).summary_text" class="tl-summary">
+          <pre>{{ (active as any).summary_text }}</pre>
         </div>
 
         <div class="tl-drawer-foot">
@@ -554,4 +561,19 @@ onMounted(() => { void loadAmmo(); void load() })
 .tl-full-toggle { padding: 6px 12px; border: 1px solid #c7d2fe; background: #eef2ff; color: #1e3a8a; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .tl-full-text { margin: 10px 0 0; font-size: 13px; line-height: 1.9; color: #374151; background: #f7f9fc; border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; }
 .tl-drawer-foot { font-size: 12px; color: #9ca3af; padding-top: 16px; }
+
+/* ==== 复盘整页化 + 顺序调整（2026-12-18）==== */
+.tl-mask { position: static; inset: auto; z-index: auto; background: transparent; display: block; padding: 0 8px 40px; color: inherit; }
+.tl-drawer { width: min(900px, 96vw); height: auto; min-height: 0; margin: 0 auto; overflow: visible; padding: 20px 26px 32px; display: flex; flex-direction: column; box-sizing: border-box; }
+.tl-drawer > * { flex-shrink: 0; }
+.tl-drawer-head { order: 0; }
+.tl-drawer-meta { order: 1; }
+.tl-step { order: 2; }
+.tl-summary { order: 3; background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.tl-summary pre { margin: 0; font-family: inherit; font-size: 13px; line-height: 1.85; color: #115e59; white-space: pre-wrap; word-break: break-word; }
+.tl-analysis { order: 4; }
+.tl-review-notice { order: 5; }
+.tl-diagnosis, .tl-diagnosis.pending { order: 6; }
+.tl-outline-block { order: 7; }
+.tl-drawer-foot { order: 8; }
 </style>
