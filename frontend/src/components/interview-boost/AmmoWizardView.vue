@@ -23,7 +23,7 @@ const emit = defineEmits<{
 }>()
 
 // ===== 题目与记录（复用 coaching 链路，今日训练兼容） =====
-const q = ref<{ id: string; title: string; theory_id: string; sceneTags: string[]; referenceAnswers: ReferenceAnswer[] } | null>(null)
+const q = ref<{ id: string; title: string; theory_id: string; sceneTags: string[]; referenceAnswers: ReferenceAnswer[]; material?: string } | null>(null)
 const recordId = ref('')
 const steps = ref<CoachingStep[]>([])
 const loading = ref(true)
@@ -246,14 +246,15 @@ onMounted(async () => {
     if (props.resumeRecordId) {
       const res = await api.coachingResume(props.resumeRecordId)
       recordId.value = res.record_id
-      q.value = { id: res.question.id, title: res.question.title, theory_id: res.question.theory_id, sceneTags: res.question.scene_tags_list || [], referenceAnswers: res.question.reference_answers || [] }
+      q.value = { id: res.question.id, title: res.question.title, theory_id: res.question.theory_id, sceneTags: res.question.scene_tags_list || [], referenceAnswers: res.question.reference_answers || [], material: (res.question as any).material || '' }
       steps.value = res.steps
       cur.value = Math.min(res.resume_at ?? 0, res.steps.length)
       // 回填已作答
       res.steps.forEach((s, i) => { if (i < cur.value) drafts.value[i] = s.my_answer || '' })
     } else if (props.question) {
-      q.value = { id: props.question.id, title: props.question.title, theory_id: props.question.theory_id, sceneTags: props.sceneTags || props.question.scene_tags_list || [], referenceAnswers: props.question.reference_answers || [] }
+      q.value = { id: props.question.id, title: props.question.title, theory_id: props.question.theory_id, sceneTags: props.sceneTags || props.question.scene_tags_list || [], referenceAnswers: props.question.reference_answers || [], material: (props.question as any).material || '' }
       const res = await api.coachingStart(props.question.id)
+      if (!q.value.material && (res.question as any).material) q.value.material = (res.question as any).material
       recordId.value = res.record_id
       steps.value = res.steps
     }
@@ -289,6 +290,10 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
         <span class="aw-timer">本步 {{ Math.floor(stepSec / 60) }}:{{ String(stepSec % 60).padStart(2, '0') }}</span>
       </div>
       <div class="aw-question">{{ q?.title }}</div>
+      <details v-if="q?.material" class="aw-material">
+        <summary>📄 背景材料（材料结构化题）· 点开阅读</summary>
+        <div class="aw-material-body">{{ q.material }}</div>
+      </details>
       <div class="aw-q-actions">
         <button class="aw-analysis-btn" @click="showReferenceAnswers = !showReferenceAnswers">
           {{ showReferenceAnswers ? '收起解析' : `查看解析（${q?.referenceAnswers.length || 0}份）` }}
@@ -404,6 +409,12 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
 .aw-timer { font-size: 12px; color: #9ca3af; font-variant-numeric: tabular-nums; }
 .aw-question { background: #f8fafc; border-left: 3px solid #1e3a8a; padding: 14px 16px; border-radius: 0 8px 8px 0;
   font-size: 15px; line-height: 1.6; margin-bottom: 8px; }
+.aw-material { margin: 0 0 10px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; }
+.aw-material summary { cursor: pointer; padding: 8px 12px; font-size: 12px; color: #92400e; font-weight: 600; list-style: none; }
+.aw-material summary::-webkit-details-marker { display: none; }
+.aw-material summary::before { content: "▸ "; color: #d97706; }
+.aw-material[open] summary::before { content: "▾ "; }
+.aw-material-body { padding: 2px 14px 12px; font-size: 13px; line-height: 1.85; color: #78350f; white-space: pre-wrap; }
 .aw-q-actions { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .aw-analysis-btn { background: #fff; color: #1e3a8a; border: 1px solid #93c5fd; border-radius: 7px; padding: 6px 14px; font-size: 12px; cursor: pointer; }
 .aw-analysis-btn:hover { background: #eff6ff; }

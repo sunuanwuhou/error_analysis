@@ -730,6 +730,11 @@ onUnmounted(() => {
         </div>
         <p class="pv-question">{{ currentQ.title }}</p>
 
+        <details v-if="(currentQ as any).material" class="pv-material">
+          <summary>📄 背景材料（材料结构化题）· 点开阅读</summary>
+          <div class="pv-material-body">{{ (currentQ as any).material }}</div>
+        </details>
+
         <div v-if="currentTheory" class="pv-mantra">
           <span class="pv-mantra-tag">破题口诀</span>
           {{ currentTheory.mantra || '（该题型口诀待补充）' }}
@@ -989,6 +994,12 @@ onUnmounted(() => {
 .pv-paper-type { font-size: 12px; color: #1e3a8a; background: #eef2ff; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
 .pv-paper-progress { margin-left: auto; font-size: 12px; color: #b45309; font-weight: 600; }
 .pv-question { font-size: 16px; line-height: 1.7; color: #1f2937; margin: 0 0 16px; font-weight: 500; }
+.pv-material { margin: 0 0 16px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; }
+.pv-material summary { cursor: pointer; padding: 9px 12px; font-size: 13px; color: #92400e; font-weight: 600; list-style: none; }
+.pv-material summary::-webkit-details-marker { display: none; }
+.pv-material summary::before { content: "▸ "; color: #d97706; }
+.pv-material[open] summary::before { content: "▾ "; }
+.pv-material-body { padding: 2px 14px 12px; font-size: 13px; line-height: 1.9; color: #78350f; white-space: pre-wrap; }
 .pv-mantra {
   background: #f0f5ff; border-left: 3px solid #1e3a8a; padding: 10px 14px;
   border-radius: 0 8px 8px 0; color: #1e3a8a; font-size: 13px; margin-bottom: 20px;
