@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   interviewBoostApi as api,
   type MeetingDoc,
@@ -31,6 +31,24 @@ const chatNote = ref('')
 function notify(text: string, kind: 'info' | 'err' = 'info') {
   msg.value = text
   msgKind.value = kind
+}
+
+type ReviewTab = 'meeting' | 'chat'
+const activeTab = ref<ReviewTab>('meeting')
+
+const isChat = (d: MeetingDoc | null) => !!d && d.doc_type === 'chat'
+const meetingDocs = computed(() => docs.value.filter((d) => !isChat(d)))
+const chatDocs = computed(() => docs.value.filter((d) => isChat(d)))
+const shownDocs = computed(() => (activeTab.value === 'chat' ? chatDocs.value : meetingDocs.value))
+
+function switchTab(tab: ReviewTab) {
+  if (activeTab.value === tab) return
+  activeTab.value = tab
+  msg.value = ''
+  // 详情若不属于新 tab，清掉，避免详情和列表对不上
+  if (selectedDoc.value && isChat(selectedDoc.value) !== (tab === 'chat')) {
+    selectedDoc.value = null
+  }
 }
 
 async function loadDocs() {
@@ -84,6 +102,7 @@ async function doUpload() {
     uploadSource.value = ''
     uploadNote.value = ''
     if (fileInput.value) fileInput.value.value = ''
+    activeTab.value = 'meeting'
     await loadDocs()
     emit('changed')
   } catch (e) {
@@ -113,6 +132,7 @@ async function saveChat() {
     chatDate.value = ''
     chatContent.value = ''
     chatNote.value = ''
+    activeTab.value = 'chat'
     await loadDocs()
     emit('changed')
   } catch (e) {
@@ -121,8 +141,6 @@ async function saveChat() {
     savingChat.value = false
   }
 }
-
-const isChat = (d: MeetingDoc | null) => !!d && d.doc_type === 'chat'
 
 async function openDoc(d: MeetingDoc) {
   try {
@@ -159,22 +177,39 @@ function fmtSize(n: number) {
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`
 }
 
-onMounted(() => {
-  void loadDocs()
+onMounted(async () => {
+  await loadDocs()
+  // 默认落在有数据的一侧，避免打开就是空页
+  if (!meetingDocs.value.length && chatDocs.value.length) activeTab.value = 'chat'
 })
 </script>
 
 <template>
   <div class="rv">
     <div class="rv-heading">
-      <h2 class="rv-h2">复盘留存 <span class="rv-count">{{ docs.length }}</span></h2>
-      <p class="rv-heading-sub">会议纪要（上传文档）和聊天记录（粘贴文本）都存这里；点击列表条目查看原文。</p>
+      <h2 class="rv-h2">复盘留存</h2>
+      <div class="rv-tabs">
+        <button
+          class="rv-tab"
+          :class="{ active: activeTab === 'meeting' }"
+          @click="switchTab('meeting')"
+        >
+          会议纪要 <span class="rv-tab-count">{{ meetingDocs.length }}</span>
+        </button>
+        <button
+          class="rv-tab"
+          :class="{ active: activeTab === 'chat' }"
+          @click="switchTab('chat')"
+        >
+          聊天记录 <span class="rv-tab-count">{{ chatDocs.length }}</span>
+        </button>
+      </div>
     </div>
 
     <div v-if="msg" class="rv-msg" :class="{ 'rv-msg-err': msgKind === 'err' }">{{ msg }}</div>
 
     <div class="rv-meeting">
-      <section class="rv-upload">
+      <section v-if="activeTab === 'meeting'" class="rv-upload">
         <h3 class="rv-sec-title">留存一场会议</h3>
         <p class="rv-sec-sub">支持 .docx / .txt / .md，最大 20MB。</p>
         <div
@@ -208,7 +243,7 @@ onMounted(() => {
         </button>
       </section>
 
-      <section class="rv-upload rv-chat">
+      <section v-if="activeTab === 'chat'" class="rv-upload rv-chat">
         <h3 class="rv-sec-title">保存一段聊天记录</h3>
         <p class="rv-sec-sub">把微信/会议里的问答对话粘进来，原样留存。可先整理成「谁说：内容」逐行更清楚。</p>
         <div class="rv-upload-fields">
@@ -225,7 +260,7 @@ onMounted(() => {
       <div class="rv-layout">
         <section class="rv-list">
           <div
-            v-for="d in docs"
+            v-for="d in shownDocs"
             :key="d.id"
             :class="['rv-item', { active: selectedDoc?.id === d.id }]"
             @click="openDoc(d)"
@@ -242,7 +277,9 @@ onMounted(() => {
               <span v-if="d.source_name && !isChat(d)">{{ d.source_name }}</span>
             </div>
           </div>
-          <p v-if="!docs.length" class="rv-empty">还没有留存，上传一份纪要或粘贴一段聊天记录。</p>
+          <p v-if="!shownDocs.length" class="rv-empty">
+            {{ activeTab === 'chat' ? '还没有聊天记录，在上方粘贴一段保存。' : '还没有会议纪要，在上方上传一份留存。' }}
+          </p>
         </section>
 
         <section class="rv-detail">
@@ -273,10 +310,14 @@ onMounted(() => {
 
 <style scoped>
 .rv { font-size: 14px; }
-.rv-heading { margin-bottom: 16px; }
-.rv-h2 { margin: 0 0 4px; font-size: 17px; color: #1f2937; }
-.rv-count { display: inline-block; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; font-size: 12px; text-align: center; vertical-align: 2px; }
-.rv-heading-sub { margin: 0; font-size: 12px; color: #9ca3af; line-height: 1.6; }
+.rv-heading { margin-bottom: 14px; }
+.rv-h2 { margin: 0 0 12px; font-size: 17px; color: #1f2937; }
+.rv-tabs { display: flex; gap: 6px; border-bottom: 1px solid #e5e9f0; }
+.rv-tab { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; padding: 9px 16px; font-size: 14px; font-weight: 600; color: #6b7280; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.rv-tab:hover { color: #1e3a8a; }
+.rv-tab.active { color: #1e3a8a; border-bottom-color: #1e3a8a; }
+.rv-tab-count { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: #f1f3f7; color: #9ca3af; font-size: 11px; text-align: center; }
+.rv-tab.active .rv-tab-count { background: #eef2ff; color: #1e3a8a; }
 .rv-msg { background: #eff6ff; color: #1e3a8a; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
 .rv-msg-err { background: #fef2f2; color: #b91c1c; }
 .rv-meeting { display: flex; flex-direction: column; gap: 18px; }
