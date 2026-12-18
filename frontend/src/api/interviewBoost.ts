@@ -391,6 +391,11 @@ export const interviewBoostApi = {
       }),
     })
   },
+  argumentBank(category = '') {
+    return request<{ ok: boolean; items: ArgumentItem[] }>(
+      `/knowledge/argument-bank${category ? `?category=${encodeURIComponent(category)}` : ''}`,
+    )
+  },
   useArgument(id: string) {
     return request<{ ok: boolean; updated: boolean }>(`/knowledge/argument/${id}/use`, {
       method: 'POST',

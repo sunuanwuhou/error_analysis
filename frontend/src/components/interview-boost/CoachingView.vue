@@ -5,6 +5,7 @@ import {
   type BoostQuestion,
   type CoachingStep,
   type CorpusItem,
+  type ArgumentItem,
 } from '@/api/interviewBoost'
 import { track } from '@/api/activityTracker'
 
@@ -42,6 +43,7 @@ const showHint = ref<boolean[]>([])
 const showExample = ref(false)
 const showModelAnswer = ref(false) // 示范答案默认隐藏，用户主动点击才展开
 const examples = ref<CorpusItem[]>([])
+const argBank = ref<ArgumentItem[]>([])
 const finished = ref(false)
 const reviewOpen = ref<Set<number>>(new Set()) // 复盘页每步示范答案：进入即全展开，用户可手动收起
 const diagnosisText = ref('') // WorkBuddy 离线生成的内容诊断，网页只读
@@ -118,16 +120,46 @@ async function start() {
   }
 }
 
+// 论证库按当前步骤语义挂接：是什么→金句；为什么→意义/原因/问题；怎么做→对策/论证方法。
+// 做事/应急三步没有明确的分析环节，统一给论证方法+对策（把论点说厚、对策展开）。
+const STEP_ARG_CATEGORIES: Record<string, string[]> = {
+  what: ['金句'],
+  why: ['意义', '原因', '问题'],
+  how: ['对策', '论证方法'],
+  before: ['对策', '论证方法'], during: ['对策', '论证方法'], after: ['对策', '论证方法'],
+  steady: ['金句', '论证方法'], handle: ['对策', '论证方法'],
+}
+const stepArgs = computed(() => {
+  const cats = STEP_ARG_CATEGORIES[step.value?.step_key || ''] || []
+  return argBank.value.filter((a) => cats.includes(a.category)).slice(0, 6)
+})
+
 async function loadExamples() {
   try {
-    const res = await api.recommend(q.value?.tags_list || props.tags || [], {
-      question_id: q.value?.id || '',
-      step_no: step.value?.step_no || 0,
-    })
+    const [res, args] = await Promise.all([
+      api.recommend(q.value?.tags_list || props.tags || [], {
+        question_id: q.value?.id || '',
+        step_no: step.value?.step_no || 0,
+      }),
+      argBank.value.length ? Promise.resolve({ items: argBank.value }) : api.argumentBank(),
+    ])
     examples.value = [...(res.aces || []), ...(res.expand || [])].slice(0, 8)
+    argBank.value = args.items || []
   } catch {
     examples.value = []
   }
+}
+
+async function attachArgument(a: ArgumentItem) {
+  const text = answers.value[cur.value] || ''
+  const tag = `【论证·${a.title}】`
+  if (!text.includes(tag)) {
+    answers.value[cur.value] = text ? `${text}\n${tag} ${a.content}` : `${tag} ${a.content}`
+  }
+  showExample.value = false
+  a.usage_count += 1
+  track('argument_attached', { arg_id: a.id, category: a.category, question_id: q.value?.id, step_no: step.value?.step_no })
+  try { await api.useArgument(a.id) } catch { /* 计数失败不影响引用 */ }
 }
 
 function toggleHint() {
@@ -287,7 +319,7 @@ start()
             </div>
 
             <div v-if="showExample" class="cv-example-box">
-              <div v-if="!examples.length" class="cv-example-empty">这题暂时没匹配弹药，先按引导写，写完可自己补。</div>
+              <div v-if="!examples.length && !stepArgs.length" class="cv-example-empty">这题暂时没匹配弹药，先按引导写，写完可自己补。</div>
               <div
                 v-for="e in examples"
                 :key="e.id"
@@ -298,6 +330,19 @@ start()
                 <span class="cv-example-text">{{ e.content }}</span>
                 <span class="cv-example-add">点此引用 +</span>
               </div>
+              <template v-if="stepArgs.length">
+                <div class="cv-arg-label">🧠 论证弹药 · 本步可用（引用会把句式写进你的回答）</div>
+                <div
+                  v-for="a in stepArgs"
+                  :key="a.id"
+                  class="cv-example-item cv-arg-item"
+                  @click="attachArgument(a)"
+                >
+                  <span class="cv-arg-cat">{{ a.category }}</span>
+                  <span class="cv-example-text"><b>{{ a.title }}</b> — {{ a.content }}</span>
+                  <span class="cv-example-add">引用 +</span>
+                </div>
+              </template>
             </div>
 
             <textarea
@@ -414,6 +459,9 @@ start()
 .cv-example-code { flex: 0 0 auto; font-size: 11px; color: #1e3a8a; background: #eef2ff; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
 .cv-example-text { flex: 1; font-size: 12px; color: #4b5563; line-height: 1.5; }
 .cv-example-add { flex: 0 0 auto; font-size: 11px; color: #b45309; }
+.cv-arg-label { font-size: 11px; font-weight: 700; color: #15803d; background: #f0fdf4; border-left: 3px solid #16a34a; border-radius: 4px; padding: 6px 9px; margin: 8px 0 4px; }
+.cv-arg-item { background: #f7fcf8; }
+.cv-arg-cat { flex: 0 0 auto; font-size: 10px; color: #15803d; background: #dcfce7; padding: 2px 6px; border-radius: 999px; font-weight: 600; }
 .cv-answer { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #d8dde6; border-radius: 8px; font-size: 14px; font-family: inherit; color: #1f2937; line-height: 1.6; resize: vertical; }
 .cv-answer:focus { outline: none; border-color: #1e3a8a; box-shadow: 0 0 0 2px rgba(30,58,138,.1); }
 .cv-step-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }

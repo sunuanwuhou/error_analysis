@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { interviewBoostApi as api, type AmmoBullet } from '@/api/interviewBoost'
+import { interviewBoostApi as api, type AmmoBullet, type ArgumentItem } from '@/api/interviewBoost'
 
 const emit = defineEmits<{ ammoDrill: [questionId: string] }>()
 
@@ -15,6 +15,32 @@ const tierFilter = ref('')
 const expandedBullets = ref<Set<string>>(new Set())
 const answerMap = ref<Record<string, { label: string; source: string; text: string }[]>>({})
 const openQuestionId = ref('') // 当前展开解析的真题 id（手风琴，一次一道）
+
+// 论证库：18 条按类别挂到答题动线环节，作为「论证弹药」随环节看
+const argBank = ref<ArgumentItem[]>([])
+const arguedIds = ref<Set<string>>(new Set()) // 本次已引用（点了就 +1，避免重复刷）
+const ARG_CATEGORY_TO_SLOT: Record<string, string> = {
+  金句: 'break', 意义: 'meaning', 原因: 'problem', 问题: 'problem',
+  对策: 'solution', 论证方法: 'frame',
+}
+const ARG_SLOT_TITLE: Record<string, string> = {
+  break: '开头不知道怎么开口时，套一句',
+  meaning: '意义讲不厚时，按层次展开',
+  problem: '提不出问题时按角度找、用对策反推',
+  solution: '对策写不具体时，照着展开',
+  frame: '把论点说厚的四种句式，全题通用',
+}
+const slotArgs = computed(() => argBank.value.filter((a) => ARG_CATEGORY_TO_SLOT[a.category] === selectedChain.value))
+async function citeArgument(a: ArgumentItem) {
+  if (arguedIds.value.has(a.id)) return
+  try {
+    await api.useArgument(a.id)
+    const next = new Set(arguedIds.value)
+    next.add(a.id)
+    arguedIds.value = next
+    a.usage_count += 1
+  } catch { /* 引用计数失败不影响查看 */ }
+}
 
 // 答题动线：按教练主链把子弹归位（纯前端映射，不改数据）
 const selectedChain = ref('')
@@ -54,11 +80,12 @@ function selectChain(key: string) {
 
 onMounted(async () => {
   try {
-    const data = await api.ammo()
+    const [data, args] = await Promise.all([api.ammo(), api.argumentBank()])
     bullets.value = data.bullets || []
     tierLabel.value = data.tier_label || {}
     total.value = data.total || 0
     answerMap.value = data.answer_map || {}
+    argBank.value = args.items || []
     if (!selectedChain.value && CHAIN.length) selectedChain.value = CHAIN[0].key
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
@@ -290,6 +317,29 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
           </template>
         </article>
         </div>
+
+        <!-- 论证弹药：按当前环节挂接论证库条目，默认收起，点开可引用 -->
+        <details v-if="!isSearching && slotArgs.length" class="abl-argbox">
+          <summary class="abl-argbox-sum">
+            🧠 论证弹药 · 本环节可用 {{ slotArgs.length }} 条
+            <span class="abl-argbox-tip">{{ ARG_SLOT_TITLE[selectedChain] || '' }}</span>
+          </summary>
+          <div class="abl-argbox-body">
+            <div v-for="a in slotArgs" :key="a.id" class="abl-arg-item">
+              <div class="abl-arg-head">
+                <span class="abl-arg-cat">{{ a.category }}</span>
+                <b>{{ a.title }}</b>
+                <button
+                  class="abl-arg-cite"
+                  :class="{ cited: arguedIds.has(a.id) }"
+                  :disabled="arguedIds.has(a.id)"
+                  @click="citeArgument(a)"
+                >{{ arguedIds.has(a.id) ? `已引用 · ${a.usage_count}` : `引用 · ${a.usage_count}` }}</button>
+              </div>
+              <p class="abl-arg-content">{{ a.content }}</p>
+            </div>
+          </div>
+        </details>
       </section>
     </div>
   </div>
@@ -426,5 +476,21 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-q-empty { font-size: 11px; color: #b0b7c3; padding: 4px 0; }
 .abl-questions-empty { margin-top: 8px; font-size: 11px; color: #b0b7c3; }
 .abl-empty { padding: 60px; text-align: center; color: #9ca3af; background: #fff; border-radius: 10px; }
+/* 论证弹药：随环节挂接，默认收起 */
+.abl-argbox { margin-top: 16px; background: #f0fdf4; border: 1px solid #a7f3d0; border-left: 4px solid #16a34a; border-radius: 10px; }
+.abl-argbox-sum { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; font-size: 13px; font-weight: 700; color: #15803d; }
+.abl-argbox-sum::-webkit-details-marker { display: none; }
+.abl-argbox-sum::before { content: "▸"; font-size: 11px; transition: transform .15s; }
+.abl-argbox[open] .abl-argbox-sum::before { transform: rotate(90deg); }
+.abl-argbox-tip { font-size: 11px; font-weight: 400; color: #65a30d; }
+.abl-argbox-body { padding: 0 16px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.abl-arg-item { background: #fff; border: 1px solid #dcfce7; border-radius: 8px; padding: 10px 12px; }
+.abl-arg-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; }
+.abl-arg-head b { font-size: 13px; color: #1f2937; }
+.abl-arg-cat { font-size: 10px; color: #15803d; background: #dcfce7; padding: 1px 7px; border-radius: 999px; flex-shrink: 0; }
+.abl-arg-cite { margin-left: auto; border: 1px solid #16a34a; background: #16a34a; color: #fff; font-size: 11px; padding: 2px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.abl-arg-cite:hover { background: #15803d; }
+.abl-arg-cite.cited { background: #f3f4f6; border-color: #d1d5db; color: #9ca3af; cursor: default; }
+.abl-arg-content { margin: 0; font-size: 12px; line-height: 1.65; color: #4b5563; white-space: pre-wrap; }
 @media (max-width: 900px) { .abl-layout { flex-direction: column; } .abl-tree { flex: auto; width: 100%; position: static; max-height: none; } }
 </style>
