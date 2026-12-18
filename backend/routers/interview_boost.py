@@ -1503,15 +1503,91 @@ def coaching_record_detail(
             "SELECT reference_answers, sample_answer FROM ib_questions WHERE id=%s",
             (str(rec["question_id"]),),
         ).fetchone()
+        # 结构化问题清单：与 WorkBuddy 离线诊断、早晚报告共用（须在 with 内查）。
+        issues_by_step: dict[int, list[dict[str, Any]]] = {}
+        try:
+            irows = conn.execute(
+                """SELECT step_no, my_quote, issue, model_quote, issue_type, sort_order
+                   FROM ib_coaching_issues WHERE record_id=%s ORDER BY step_no, sort_order""",
+                (record_id,),
+            ).fetchall()
+            for ir in irows:
+                issues_by_step.setdefault(int(ir["step_no"]), []).append({
+                    "my_quote": str(ir["my_quote"] or ""),
+                    "issue": str(ir["issue"] or ""),
+                    "model_quote": str(ir["model_quote"] or ""),
+                    "issue_type": str(ir["issue_type"] or ""),
+                })
+        except Exception:
+            issues_by_step = {}
     script = _coaching_script(str(rec["theory_id"]))
     ref_map = {s["step_key"]: s["reference"] for s in script}
+    # 渲染成「你的原句 → 问题 → 应该这么说」三栏对照，塞进 reference（前端已支持 pre-wrap）。
     for d in step_out:
-        d["reference"] = str(d["reference"] or "") or ref_map.get(str(d["step_key"]), "")
+        base_ref = str(d["reference"] or "") or ref_map.get(str(d["step_key"]), "")
+        step_issues = issues_by_step.get(int(d["step_no"]), [])
+        if step_issues:
+            blocks = []
+            should_parts = []
+            for ix, it in enumerate(step_issues, 1):
+                block = (
+                    f"〔问题{ix}·{it['issue_type']}〕\n"
+                    f"你的原句：{it['my_quote']}\n"
+                    f"问题：{it['issue']}\n"
+                    f"应该这么说：{it['model_quote']}"
+                )
+                blocks.append(block)
+                should_parts.append(it["model_quote"])
+            # 示范原文 = 本步「应该这么说」逐条拼接（与上方逐条完全同源，不再另取一套）
+            model_full = "\n".join(should_parts)
+            my_full = str(d.get("my_answer") or "").strip()
+            compare_block = (
+                "══════ 本步完整原文对照 ══════\n"
+                f"【你的原文】\n{my_full if my_full else '（未作答）'}\n\n"
+                f"【示范原文】\n{model_full}"
+            )
+            d["reference"] = "\n\n".join(blocks) + "\n\n\n" + compare_block
+            d["model_answer"] = "\n\n".join(should_parts)
+        d["issues"] = step_issues
+    # 末尾总结：总评一句 + 本次问题标签 + 下次记住一句（与诊断/issues 同源）
+    def _first_sentence(text, maxlen=140):
+        text = str(text or "").strip()
+        for sep in ("。", "；", "\n"):
+            i = text.find(sep)
+            if 0 < i <= maxlen:
+                return text[:i + 1]
+        return text[:maxlen]
+
+    report_text = str(rec["ai_report"] or "")
+    overall = ""
+    next_tip = ""
+    if "【总评】" in report_text:
+        overall = _first_sentence(report_text.split("【总评】", 1)[1])
+    if "【下一步怎么做】" in report_text:
+        _nx = report_text.split("【下一步怎么做】", 1)[1].strip()
+        _cut = _nx.find("；")
+        if _cut < 0: _cut = _nx.find("。")
+        next_tip = _nx[:_cut + 1] if _cut > 0 else _nx[:140]
+    tags = []
+    for _sn, _issues in issues_by_step.items():
+        for _it in _issues:
+            t = str(_it.get("issue_type") or "").strip()
+            if t and t not in tags:
+                tags.append(t)
+
     result = dict(rec)
     result["steps"] = step_out
+    result["issues_by_step"] = issues_by_step
     result["full_answer"] = _compose_full_answer(step_out)
     result["diagnosis_text"] = str(rec["ai_report"] or "")
     result["reference_answers"] = _reference_answers(q) if q else []
+    result["summary"] = {"overall": overall, "tags": tags, "next": next_tip}
+    _tag_line = "  ·  ".join(tags) if tags else "无明显集中问题"
+    result["summary_text"] = (
+        "总评　" + (overall or "本次已作答") + "\n\n"
+        "本次问题　" + _tag_line + "\n\n"
+        "下次记住　" + (next_tip or "每步展开成完整句子再作答")
+    )
     return {"ok": True, "record": result}
 
 

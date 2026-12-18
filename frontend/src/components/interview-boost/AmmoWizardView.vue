@@ -349,10 +349,10 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
             <!-- 第2层 hint：点卡片展开 -->
             <div v-if="selected[cur].includes(item.bullet.bullet_id)" class="aw-card-hint">{{ item.bullet.hint }}</div>
             <!-- 选中后：直接摊开库里现成的做法 steps，点一条即写入动作 -->
-            <div v-if="selected[cur].includes(item.bullet.bullet_id) && item.bullet.steps?.length" class="aw-card-steps" @click.stop>
+            <div v-if="selected[cur].includes(item.bullet.bullet_id) && (item.bullet as any).steps_list?.length" class="aw-card-steps" @click.stop>
               <div class="aw-card-steps-label">现成做法 · 点一条收进你的动作</div>
               <div
-                v-for="(st, si) in item.bullet.steps"
+                v-for="(st, si) in (item.bullet as any).steps_list"
                 :key="si"
                 :class="['aw-card-step', { used: (actions[item.bullet.bullet_id] || '').includes(st) }]"
                 @click="pickAction(item.bullet.bullet_id, st)"
@@ -470,6 +470,12 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
 .aw-tier.step-extra { background: #f3f4f6; color: #6b7280; }
 .aw-card-sub { font-size: 11px; color: #9ca3af; margin-top: 4px; }
 .aw-card-hint { font-size: 12px; color: #6b7280; margin-top: 8px; line-height: 1.5; }
+.aw-card-steps { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.aw-card-steps-label { font-size: 10px; color: #047857; font-weight: 700; }
+.aw-card-step { font-size: 11px; color: #374151; line-height: 1.5; cursor: pointer; padding: 5px 8px;
+  background: #f0fdf4; border-left: 2px solid #10b981; border-radius: 4px; }
+.aw-card-step:hover { background: #dcfce7; }
+.aw-card-step.used { background: #bbf7d0; color: #065f46; font-weight: 700; }
 .aw-card-action { margin-top: 8px; }
 .aw-card-action input { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d1d5db;
   border-radius: 6px; font-size: 12px; }
