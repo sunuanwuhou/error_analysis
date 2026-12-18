@@ -177,6 +177,15 @@ function toggleSelect(bid: string) {
     arr.push(bid)
   }
 }
+// 点库里的现成做法：追加到该子弹的动作里，再点一次则移除（避免重复）
+function pickAction(bid: string, st: string) {
+  const cur_text = actions.value[bid] || ''
+  const lines = cur_text.split('\n').filter(Boolean)
+  const i = lines.indexOf(st)
+  if (i >= 0) lines.splice(i, 1)
+  else lines.push(st)
+  actions.value[bid] = lines.join('\n')
+}
 async function submitStep() {
   if (!recordId.value || !step.value) return
   const b = bulletMap.value
@@ -339,7 +348,17 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
             <div class="aw-card-sub">{{ item.bullet.subnode }} · 全库 {{ item.globalLabel }}</div>
             <!-- 第2层 hint：点卡片展开 -->
             <div v-if="selected[cur].includes(item.bullet.bullet_id)" class="aw-card-hint">{{ item.bullet.hint }}</div>
-            <!-- 第2步：具体动作输入框 -->
+            <!-- 选中后：直接摊开库里现成的做法 steps，点一条即写入动作 -->
+            <div v-if="selected[cur].includes(item.bullet.bullet_id) && item.bullet.steps?.length" class="aw-card-steps" @click.stop>
+              <div class="aw-card-steps-label">现成做法 · 点一条收进你的动作</div>
+              <div
+                v-for="(st, si) in item.bullet.steps"
+                :key="si"
+                :class="['aw-card-step', { used: (actions[item.bullet.bullet_id] || '').includes(st) }]"
+                @click="pickAction(item.bullet.bullet_id, st)"
+              >{{ si + 1 }}. {{ st }}</div>
+            </div>
+            <!-- 第2步：具体动作输入框（保留，可补自己的动作） -->
             <div v-if="selected[cur].includes(item.bullet.bullet_id) && cur === 1" class="aw-card-action" @click.stop>
               <input v-model="actions[item.bullet.bullet_id]" placeholder="这道题具体怎么做？写下你的动作…" />
             </div>
