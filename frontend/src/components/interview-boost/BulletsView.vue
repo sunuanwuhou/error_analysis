@@ -12,6 +12,7 @@ const total = ref(0)
 
 const keyword = ref('') // 全库搜索
 const tierFilter = ref('')
+const showHelp = ref(false) // 右上角使用说明浮层
 const expandedBullets = ref<Set<string>>(new Set())
 const answerMap = ref<Record<string, { label: string; source: string; text: string }[]>>({})
 const openQuestionId = ref('') // 当前展开解析的真题 id（手风琴，一次一道）
@@ -43,8 +44,10 @@ async function citeArgument(a: ArgumentItem) {
 }
 
 // 答题动线：按教练主链把子弹归位（纯前端映射，不改数据）
+// 做事题分「组织管理 / 应急应变」两条线，各带事前→事中→事后
+type ChainKind = '分析' | '组织' | '应急'
 const selectedChain = ref('')
-const CHAIN: { key: string; label: string; kind: '分析' | '做事'; desc: string }[] = [
+const CHAIN: { key: string; label: string; kind: ChainKind; desc: string }[] = [
   { key: 'break', label: '① 破题 · 定调', kind: '分析', desc: '开头亮判断：引用 / 现象定位 / 表态 / 辩证两端 / 点破本质 / 名言递进' },
   { key: 'nature', label: '② 定性 · 挖深度', kind: '分析', desc: '给现象定性：精神价值 / 多元价值 / 人民性 / 深层解读 / 使用者主体' },
   { key: 'meaning', label: '③ 讲意义', kind: '分析', desc: '分层讲价值：多主体 / 需求侧 / 三维比喻 / 破时空 / 产业基础 / 三保障' },
@@ -52,11 +55,14 @@ const CHAIN: { key: string; label: string; kind: '分析' | '做事'; desc: stri
   { key: 'solution', label: '⑤ 讲对策 · 开药方', kind: '分析', desc: '给解决办法：监管服务 / 多方协同 / 闭环管理 / 制度体系 等' },
   { key: 'frame', label: '⑥ 贯穿骨架', kind: '分析', desc: '撑起整篇结构：知行理论 / 比喻骨架 / 三段对策 / 全过程防护' },
   { key: 'ending', label: '⑦ 结尾 · 升华', kind: '分析', desc: '收束表态：青年升华 / 目标回扣' },
-  { key: 'do_before', label: '⑧ 做事 · 事前筹备', kind: '做事', desc: '开始前：调研 / 筹备 / 宣传 / 对接 / 接诉核实' },
-  { key: 'do_during', label: '⑨ 做事 · 事中处置', kind: '做事', desc: '进行中：帮扶 / 办活动 / 公平安全 / 控险止损 / 分类处置 等' },
-  { key: 'do_after', label: '⑩ 做事 · 事后长效', kind: '做事', desc: '收尾防反弹：长效机制（回访 / 巡查 / 动态评估）' },
+  { key: 'org_before', label: '⑧A 组织 · 事前', kind: '组织', desc: '调研→摸底→筹备→设计→场地→宣传→兜底，按做事先后排' },
+  { key: 'org_during', label: '⑨A 组织 · 事中', kind: '组织', desc: '帮扶 / 办活动 / 公平安全 / 摊位规划 / 冷清破题 / 线上保障' },
+  { key: 'org_after', label: '⑩A 组织 · 事后', kind: '组织', desc: '收尾防反弹：长效机制（回访 / 巡查 / 动态评估）' },
+  { key: 'emg_before', label: '⑧B 应急 · 事前', kind: '应急', desc: '接诉核实：安抚到位→赶赴现场摸实情' },
+  { key: 'emg_during', label: '⑨B 应急 · 事中', kind: '应急', desc: '控险止损→分类处置→疏堵结合→借力协同→多部门联动' },
+  { key: 'emg_after', label: '⑩B 应急 · 事后', kind: '应急', desc: '收尾防反弹：长效机制 + 溯源整改' },
 ]
-// 每颗子弹归到哪个环节：按 category + subnode 判断
+// 每颗子弹归到哪个环节：先看分析类，做事类再按 category 分组织/应急、按 subnode 分事前事中事后
 function slotOf(b: AmmoBullet): string {
   const c = b.category, s = b.subnode
   if (c === '开头') return 'break'
@@ -67,11 +73,36 @@ function slotOf(b: AmmoBullet): string {
   if (c === '结尾') return 'ending'
   if (c === '骨架') return 'frame'
   if (c === '组织管理' || c === '应急应变') {
-    if (s.startsWith('事前')) return 'do_before'
-    if (s.startsWith('事中')) return 'do_during'
-    if (s.startsWith('事后')) return 'do_after'
+    const p = c === '应急应变' ? 'emg' : 'org'
+    if (s.startsWith('事前')) return `${p}_before`
+    if (s.startsWith('事中')) return `${p}_during`
+    if (s.startsWith('事后')) return `${p}_after`
   }
   return 'frame'
+}
+// 做事环节内的先后顺序：按 subnode 关键词打权重，覆盖 sort_order（调研第一、兜底收尾）
+// 纯展示层排序，子弹原文与数据库字段一字不动
+const STEP_ORDER: Record<string, string[]> = {
+  org_before: ['调研', '摸底对接', '方案筹备', '主题线路', '活动内容', '场地规划', '阵地建设', '宣传动员', '天气兜底'],
+  emg_before: ['接诉核实'],
+  org_during: ['摊位规划', '冷清破题', '办展办活动', '帮扶指导', '公平安全', '线上保障'],
+  emg_during: ['查因溯源', '控险止损', '分类处置', '疏堵结合', '借力协同', '多部门协同', '便民替代', '专项处置'],
+  org_after: ['长效机制'],
+  emg_after: ['长效机制'],
+}
+function stepWeight(b: AmmoBullet): number {
+  const order = STEP_ORDER[slotOf(b)]
+  if (!order) return 0
+  const i = order.findIndex((kw) => b.subnode.includes(kw))
+  return i < 0 ? 99 : i
+}
+// 做事卡片上显示的"第 N 步"：同一步并列多颗共用一个号
+function stepNoOf(b: AmmoBullet): number {
+  if (isSearching.value) return 0
+  const g = chainGroups.value.find((x) => x.key === selectedChain.value)
+  if (!g || g.kind === '分析') return 0
+  const weights = [...new Set(g.bullets.map(stepWeight))].sort((a, z) => a - z)
+  return weights.indexOf(stepWeight(b)) + 1
 }
 function selectChain(key: string) {
   selectedChain.value = key
@@ -151,11 +182,12 @@ const filteredBullets = computed(() => {
   return list
 })
 
-// 把全部子弹按 10 环节分组
-const chainGroups = computed(() => CHAIN.map((c) => ({
-  ...c,
-  bullets: bullets.value.filter((b) => slotOf(b) === c.key),
-})))
+// 把全部子弹按 13 环节分组；做事环节内部按 stepWeight 排先后
+const chainGroups = computed(() => CHAIN.map((c) => {
+  const list = bullets.value.filter((b) => slotOf(b) === c.key)
+  if (c.kind !== '分析') list.sort((a, b) => stepWeight(a) - stepWeight(b))
+  return { ...c, bullets: list }
+}))
 const chainBullets = computed(() => {
   const list = chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || []
   return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
@@ -181,10 +213,10 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
           <h3>答题动线</h3>
           <span class="abl-total">{{ total }} 颗</span>
         </div>
-        <p class="abl-chain-intro">按答题时"在哪一步用"归位，60 颗分成 10 环节。子弹内容与数据一字未改。</p>
+        <p class="abl-chain-intro">按答题时"在哪一步用"归位，{{ total }} 颗分成 13 环节。做事题分组织 / 应急两条线。子弹内容与数据一字未改。</p>
         <div class="abl-chain-group-label">综合分析题 →</div>
         <div
-          v-for="g in chainGroups.slice(0, 7)"
+          v-for="g in chainGroups.filter(x => x.kind === '分析')"
           :key="g.key"
           class="abl-chain-item"
           :class="{ active: selectedChain === g.key }"
@@ -194,19 +226,31 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
           <span class="abl-chain-label">{{ g.label }}</span>
           <em>{{ g.bullets.length }}</em>
         </div>
-        <div class="abl-chain-group-label">做事题 →</div>
+        <div class="abl-chain-group-label">做事题 · 组织管理线 →</div>
         <div
-          v-for="g in chainGroups.slice(7)"
+          v-for="g in chainGroups.filter(x => x.kind === '组织')"
           :key="g.key"
           class="abl-chain-item"
           :class="{ active: selectedChain === g.key }"
           @click="selectChain(g.key)"
         >
-          <span class="abl-chain-kind doing">做事</span>
+          <span class="abl-chain-kind doing">组织</span>
           <span class="abl-chain-label">{{ g.label }}</span>
           <em>{{ g.bullets.length }}</em>
         </div>
-        <p class="abl-tree-note">依据陪练聊天里教练讲的两条主链归位；同一步里子弹并列，原文完整保留。下方搜索为全库搜索。</p>
+        <div class="abl-chain-group-label">做事题 · 应急应变线 →</div>
+        <div
+          v-for="g in chainGroups.filter(x => x.kind === '应急')"
+          :key="g.key"
+          class="abl-chain-item"
+          :class="{ active: selectedChain === g.key }"
+          @click="selectChain(g.key)"
+        >
+          <span class="abl-chain-kind emg">应急</span>
+          <span class="abl-chain-label">{{ g.label }}</span>
+          <em>{{ g.bullets.length }}</em>
+        </div>
+        <p class="abl-tree-note">依据陪练聊天里教练讲的主链归位；组织线按做事先后排（调研第一、兜底收尾），同一步里子弹并列。原文完整保留，下方搜索为全库搜索。</p>
       </aside>
 
       <section class="abl-list">
@@ -223,6 +267,38 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
             </select>
             <input v-model="keyword" class="abl-search" type="text" placeholder="全库搜：标题 / 做法 / 真题 / 案例…" />
             <button v-if="isSearching" class="abl-clear-search" @click="keyword = ''">清除</button>
+            <button class="abl-help-btn" @click="showHelp = !showHelp">? 使用说明</button>
+          </div>
+        </div>
+
+        <!-- 使用说明：概要讲清子弹库怎么设计、怎么用 -->
+        <div v-if="showHelp" class="abl-help">
+          <div class="abl-help-head">
+            <b>子弹库 · 怎么设计、怎么用</b>
+            <button class="abl-help-close" @click="showHelp = false">收起 ×</button>
+          </div>
+          <div class="abl-help-grid">
+            <section class="abl-help-col">
+              <h4>它是什么 · 怎么设计的</h4>
+              <p>把面试真题答案里反复用到的"得分点"洗成一颗颗<b>子弹</b>，按<b>答题时在哪一步用</b>归位成一条动线。原文与数据一字未改，只换了个按场景取用的排法。</p>
+              <ul>
+                <li><b>7 分析环节</b>：破题→定性→意义→问题→对策→骨架→结尾，按综合分析题的思考顺序排。</li>
+                <li><b>6 做事环节</b>：组织管理、应急应变各一条线，各分事前 / 事中 / 事后。<b>组织线内部按做事先后排</b>——调研第一、兜底收尾，卡片上标了"第 N 步"。</li>
+                <li><b>频次标签</b>（红＝全局高频…灰＝细节）标这颗子弹在真题里出现得多不多，可按需筛选。</li>
+                <li><b>论证弹药</b>：每个环节底下挂的论证句式，从论证库按类别接进来，点"引用"记一次使用。</li>
+              </ul>
+            </section>
+            <section class="abl-help-col">
+              <h4>怎么用 · 备考动线</h4>
+              <ol>
+                <li><b>先认环节</b>：左边点你卡住的那一步（如"讲对策"），只看这一环节的子弹，不淹没在全库里。</li>
+                <li><b>看短标签、点开看原文</b>：每张卡先扫标题和提纲短标签，做法默认收起，点开才看完整操作，别一上来就啃长文。</li>
+                <li><b>顺序套用</b>：做事题照卡片"第 N 步"从上往下走；组织线调研起步，应急线先核实再处置。</li>
+                <li><b>看案例与真题</b>：点"展开案例 / 真题"看这颗子弹落在哪些题、粉笔解析，点真题可看解析全文。</li>
+                <li><b>去实战</b>：点"用这颗去练 →"直接带着命中真题进陪练，练完到实战训练 / 复盘接着走。</li>
+                <li><b>找不到就全库搜</b>：顶部搜索框按标题 / 做法 / 真题 / 案例全文搜，搜到会标出它属于哪个环节。</li>
+              </ol>
+            </section>
           </div>
         </div>
 
@@ -231,6 +307,7 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
         <article v-for="b in shownBullets" :key="b.bullet_id" class="abl-card"
           :class="{ 'abl-card-expanded': expandedBullets.has(b.bullet_id) }">
           <div class="abl-card-top">
+            <span v-if="stepNoOf(b)" class="abl-stepno">第 {{ stepNoOf(b) }} 步</span>
             <span class="abl-card-id">{{ b.bullet_id }}</span>
             <span class="abl-tier" :class="`tier-${b.freq_tier}`">{{ b.tier_label }}</span>
             <span v-for="tag in b.tags_list" :key="tag" class="abl-tag">{{ tag }}</span>
@@ -356,6 +433,7 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-chain-kind { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; flex-shrink: 0; }
 .abl-chain-kind.an { background: #eef2ff; color: #4338ca; }
 .abl-chain-kind.doing { background: #ecfdf5; color: #047857; }
+.abl-chain-kind.emg { background: #fef2f2; color: #b91c1c; }
 .abl-chain-label { flex: 1; }
 .abl-chain-item em { font-style: normal; font-size: 11px; color: #9ca3af; }
 .abl-tree { flex: 0 0 284px; background: #fff; border: 1px solid #eceff4; border-radius: 10px; padding: 14px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; }
@@ -397,6 +475,18 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-search:focus, .abl-select:focus { border-color: #1e3a8a; }
 .abl-clear-search { padding: 8px 12px; border: 1px solid #d8dde6; border-radius: 6px; background: #fff; color: #6b7280; font-size: 12px; cursor: pointer; }
 .abl-clear-search:hover { border-color: #1e3a8a; color: #1e3a8a; }
+.abl-help-btn { padding: 8px 12px; border: 1px solid #1e3a8a; border-radius: 6px; background: #fff; color: #1e3a8a; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.abl-help-btn:hover { background: #eef2ff; }
+.abl-help { background: #fff; border: 1px solid #dbe4ff; border-left: 4px solid #1e3a8a; border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; box-shadow: 0 4px 16px rgba(30,58,138,.08); }
+.abl-help-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid #eef0f4; margin-bottom: 10px; }
+.abl-help-head b { font-size: 14px; color: #1e3a8a; }
+.abl-help-close { border: none; background: none; color: #6b7280; font-size: 12px; cursor: pointer; }
+.abl-help-close:hover { color: #1e3a8a; }
+.abl-help-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.abl-help-col h4 { margin: 0 0 6px; font-size: 12px; color: #1e40af; }
+.abl-help-col p, .abl-help-col li { margin: 0 0 6px; font-size: 12px; line-height: 1.75; color: #4b5563; }
+.abl-help-col ul, .abl-help-col ol { margin: 0; padding-left: 20px; }
+.abl-help-col b { color: #1e3a8a; }
 .abl-loc { color: #6b7280; font-weight: 600; }
 .abl-primary { color: #9ca3af; margin-left: 8px; }
 .abl-search-here { color: #1e3a8a; background: #dbeafe; font-size: 10px; padding: 0 6px; border-radius: 999px; margin-left: 6px; }
@@ -406,6 +496,7 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-card-grid .abl-groups { grid-template-columns: 1fr; }
 .abl-card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .abl-card-id { font-size: 10px; color: #b0b7c3; font-family: monospace; }
+.abl-stepno { font-size: 11px; font-weight: 700; color: #fff; background: #047857; padding: 2px 8px; border-radius: 5px; flex-shrink: 0; }
 .abl-tier { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; }
 .tier-global_high { background: #fee2e2; color: #b91c1c; }
 .tier-category_high { background: #ffedd5; color: #c2410c; }
