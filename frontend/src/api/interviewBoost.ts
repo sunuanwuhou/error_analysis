@@ -178,12 +178,21 @@ export interface AmmoField {
   bullet_id: string
   bullet: AmmoBullet
 }
+/** 并列组：阶段内的一个分组维度，组间有先后，组内字段也有顺序 */
+export interface AmmoGroup {
+  name: string
+  /** par=并列维度（组内可挑着用），seq=单独/顺序组 */
+  rule: 'par' | 'seq'
+  fields: AmmoField[]
+}
 export interface AmmoStage {
   id: string
   title: string
   /** 该阶段可挂的论证库类别 */
   arg_cats: string[]
   fields: AmmoField[]
+  /** 阶段内按并列组聚合（组间先后 + 组内顺序） */
+  groups: AmmoGroup[]
 }
 export interface AmmoTree {
   id: string

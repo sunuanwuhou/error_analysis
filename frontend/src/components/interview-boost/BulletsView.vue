@@ -58,6 +58,19 @@ const currentStage = computed(() => currentTree.value?.stages.find((s) => s.id =
 // 当前阶段的字段 → 子弹列表
 const stageBullets = computed(() => currentStage.value?.fields.map((f) => f.bullet) || [])
 
+// 并列组：阶段内按 group 聚合。组间有先后（按 sort_order），组内子弹也有先后（按 sort_order）。
+// 每个组是一个"大概念维度"，组名承载概念；rule 只标注 par=并列维度 / seq=单独或顺序组。
+const stageGroups = computed(() => {
+  const stage = currentStage.value
+  if (!stage) return [] as { name: string; rule: 'par' | 'seq'; bullets: AmmoBullet[] }[]
+  return (stage.groups || []).map((g) => ({
+    name: g.name,
+    rule: g.rule,
+    bullets: g.fields.map((f) => f.bullet)
+      .filter((b) => !tierFilter.value || b.freq_tier === tierFilter.value),
+  })).filter((g) => g.bullets.length)
+})
+
 function selectTree(treeId: string) {
   selectedTreeId.value = treeId
   expandedTrees.value = new Set([...expandedTrees.value, treeId])
@@ -162,7 +175,8 @@ const headTitle = computed(() => {
 const headSub = computed(() => {
   if (isSearching.value) return `全库搜索 · 命中 ${shownBullets.value.length} 颗`
   const t = currentTree.value?.title || ''
-  return `${t} · 本阶段 ${shownBullets.value.length} 颗 · 字段并列，任选或叠加`
+  const gc = stageGroups.value.length
+  return `${t} · 本阶段 ${shownBullets.value.length} 颗 / ${gc} 个并列组 · 组间、组内都有先后`
 })
 
 // 卡片数据源：搜索看全库命中，平时看当前阶段字段
@@ -170,6 +184,14 @@ const shownBullets = computed(() => {
   const list = isSearching.value ? filteredBullets.value : stageBullets.value
   return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
 })
+// 统一分组数据源：平时按阶段内的并列组；搜索时降级为单个平铺组
+const displayGroups = computed(() => {
+  if (isSearching.value) {
+    return [{ name: '', rule: 'par' as const, bullets: shownBullets.value, searching: true }]
+  }
+  return stageGroups.value.map((g) => ({ ...g, searching: false }))
+})
+
 // 子弹所属阶段标签（搜索时用）：从树表反查
 function stageLabelOf(bulletId: string): string {
   for (const t of trees.value) {
@@ -191,7 +213,7 @@ function stageLabelOf(bulletId: string): string {
           <h3>答题动线</h3>
           <span class="abl-total">{{ total }} 颗</span>
         </div>
-        <p class="abl-chain-intro">三级结构：<b>树 → 阶段 → 字段</b>。阶段按体制内做事顺序 / 答题逻辑排，阶段内字段并列任选。共 {{ total }} 颗，子弹原文一字未改。</p>
+        <p class="abl-chain-intro">三级结构：<b>树 → 阶段 → 字段</b>。阶段按体制内做事顺序 / 答题逻辑排；阶段内分若干<b>并列组</b>，组间、组内都有先后。共 {{ total }} 颗，子弹原文一字未改。</p>
         <div v-for="t in trees" :key="t.id" class="abl-tree-group">
           <div
             class="abl-tree-root"
@@ -217,7 +239,7 @@ function stageLabelOf(bulletId: string): string {
             </div>
           </div>
         </div>
-        <p class="abl-tree-note">阶段可增删、字段可挪，由维护者按教练主链更新。阶段之间有先后，阶段内字段并列可选、可叠加。原文完整保留，下方搜索为全库搜索。</p>
+        <p class="abl-tree-note">阶段可增删、字段可挪，由维护者按教练主链更新。阶段之间、并列组之间、组内字段之间都有先后。原文完整保留，下方搜索为全库搜索。</p>
       </aside>
 
       <section class="abl-list">
@@ -249,8 +271,9 @@ function stageLabelOf(bulletId: string): string {
               <p>把面试真题答案里反复用到的"得分点"洗成一颗颗<b>子弹</b>，按<b>答题时在哪一步用</b>归位。原文与数据一字未改，只换了个按场景取用的排法。</p>
               <ul>
                 <li><b>树</b>：三棵——综合分析、组织管理、应急应变，对应三类题。</li>
-                <li><b>阶段</b>：每棵树下按<b>体制内做事顺序 / 答题逻辑</b>排（如组织管理：摸清底数→定方案→设计内容→…→长效）。阶段之间有先后。</li>
-                <li><b>字段</b>：每个阶段里的子弹，<b>并列关系</b>——任选一颗或几颗叠加，不用挨个做完。</li>
+                <li><b>阶段</b>：每棵树下按<b>体制内做事顺序 / 答题逻辑</b>排（如组织管理：事前筹备→事中执行→事后长效）。<b>阶段之间有先后</b>。</li>
+                <li><b>并列组</b>：每个阶段里分若干组，每组是一个<b>大概念维度</b>（如事前筹备下：摸清底数→定方案→设计内容→场地阵地→宣传造势→兜底预案）。<b>组与组之间也有先后</b>。</li>
+                <li><b>字段</b>：每个并列组里的子弹，<b>组内也有顺序</b>——按卡片上的序号从上往下走。全程处处有序，不是随便挑。</li>
                 <li><b>频次标签</b>（红＝全局高频…灰＝细节）标这颗子弹在真题里出现得多不多，可按需筛选。</li>
                 <li><b>论证弹药</b>：每个阶段底下挂的论证句式，从论证库按类别接进来，点"引用"记一次使用。</li>
               </ul>
@@ -260,7 +283,7 @@ function stageLabelOf(bulletId: string): string {
               <ol>
                 <li><b>先选树、再选阶段</b>：左边展开树，点你卡住的那一个阶段（如组织管理 → 现场保障），只看这一阶段的子弹，不淹没在全库里。</li>
                 <li><b>看短标签、点开看原文</b>：每张卡先扫标题和提纲短标签，做法默认收起，点开才看完整操作，别一上来就啃长文。</li>
-                <li><b>顺着阶段走、阶段内挑着用</b>：答题按阶段的先后往下走；同一阶段里的几颗是并列，按题目挑一颗或叠加即可。</li>
+                <li><b>顺着三级顺序走</b>：先按阶段先后，再按并列组先后（如摸底→定方案→设计…），组内再按子弹序号从上往下走——层层都有先后，照着这个链路组织语言。</li>
                 <li><b>看案例与真题</b>：点"展开案例 / 真题"看这颗子弹落在哪些题、粉笔解析，点真题可看解析全文。</li>
                 <li><b>去实战</b>：点"用这颗去练 →"直接带着命中真题进陪练，练完到实战训练 / 复盘接着走。</li>
                 <li><b>找不到就全库搜</b>：顶部搜索框按标题 / 做法 / 真题 / 案例全文搜，搜到会标出它属于哪个阶段。</li>
@@ -271,12 +294,21 @@ function stageLabelOf(bulletId: string): string {
 
         <div v-if="!shownBullets.length" class="abl-empty">这个阶段还没有字段。</div>
         <div v-else class="abl-phase-list">
+        <template v-for="(g, gi) in displayGroups" :key="g.name || 'search'">
         <section class="abl-phase">
+          <!-- 并列组标题条：组间有先后，序号显示；搜索时降级为平铺、不显示组条 -->
+          <div v-if="!g.searching" class="abl-group-head">
+            <span class="abl-group-seq">{{ gi + 1 }}</span>
+            <span class="abl-group-title">{{ g.name }}</span>
+            <span class="abl-group-rule" :class="g.rule">{{ g.rule === 'par' ? '并列维度' : '单独 / 顺序' }}</span>
+            <span class="abl-group-meta">{{ g.bullets.length }} 颗 · 按序号走</span>
+          </div>
           <div class="abl-card-grid">
-        <article v-for="b in shownBullets" :key="b.bullet_id" class="abl-card"
+        <article v-for="(b, bi) in g.bullets" :key="b.bullet_id" class="abl-card"
           :class="{ 'abl-card-expanded': expandedBullets.has(b.bullet_id) }">
           <div class="abl-card-top">
             <span v-if="isSearching" class="abl-stepno search-slot">{{ stageLabelOf(b.bullet_id) }}</span>
+            <span v-else class="abl-bullet-seq">{{ bi + 1 }}</span>
             <span class="abl-card-id">{{ b.bullet_id }}</span>
             <span class="abl-tier" :class="`tier-${b.freq_tier}`">{{ b.tier_label }}</span>
             <span v-for="tag in b.tags_list" :key="tag" class="abl-tag">{{ tag }}</span>
@@ -364,6 +396,9 @@ function stageLabelOf(bulletId: string): string {
         </article>
           </div>
         </section>
+          <!-- 组间先后箭头 -->
+          <div v-if="!g.searching && gi < displayGroups.length - 1" class="abl-group-arrow">↓ 组间按体制内 / 逻辑先后 ↓</div>
+        </template>
         </div>
 
         <!-- 论证弹药：按当前阶段的 arg_cats 挂接论证库条目，默认收起，点开可引用 -->
@@ -477,6 +512,17 @@ function stageLabelOf(bulletId: string): string {
 .abl-phase-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 0 6px 12px; border-left: 3px solid #1e3a8a; }
 .abl-phase-name { font-size: 13px; font-weight: 700; color: #1e3a8a; }
 .abl-phase-count { font-size: 11px; color: #9ca3af; }
+/* 并列组：组间先后、组内有序 */
+.abl-group-head { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; padding: 8px 12px; background: #fafbfe; border: 1px solid #e8edf5; border-left: 3px solid #1e3a8a; border-radius: 8px; }
+.abl-group-seq { flex: 0 0 auto; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; background: #1e3a8a; border-radius: 6px; }
+.abl-group-title { font-size: 14px; font-weight: 700; color: #1f2937; }
+.abl-group-rule { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 5px; }
+.abl-group-rule.par { background: #ecfdf5; color: #047857; }
+.abl-group-rule.seq { background: #eef2ff; color: #4338ca; }
+.abl-group-meta { margin-left: auto; font-size: 11px; color: #9ca3af; }
+.abl-group-arrow { text-align: center; font-size: 11px; color: #9ca3af; padding: 2px 0 0; }
+.abl-group-arrow::first-letter { color: #4338ca; }
+.abl-bullet-seq { flex: 0 0 auto; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #047857; background: #ecfdf5; border-radius: 5px; }
 .abl-tier { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; }
 .tier-global_high { background: #fee2e2; color: #b91c1c; }
 .tier-category_high { background: #ffedd5; color: #c2410c; }

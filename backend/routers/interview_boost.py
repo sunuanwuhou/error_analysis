@@ -957,7 +957,8 @@ def list_ammo(xingce_session: Optional[str] = Cookie(default=None)) -> dict[str,
 def list_ammo_tree(xingce_session: Optional[str] = Cookie(default=None)) -> dict[str, Any]:
     """三级树：树 → 阶段 → 字段（子弹引用）。阶段可增删、字段可挪，全部来自 ib_ammo_tree。
     子弹原文与详情仍取 ib_ammo_bullet，本接口只按树表结构重新组织，零改动原文。
-    前端弹药库只读本接口：树导航 + 平铺子弹（供搜索）+ 命中真题解析。
+    阶段内字段按「并列组」聚合：stage.groups = [{name, rule(par/seq), fields:[...]}, ...]，
+    组间先后（按 sort_order）+ 组内并列/顺序（rule）。前端只读本接口。
     """
     require_module(xingce_session, "interview")
     with get_conn() as conn:
@@ -999,7 +1000,7 @@ def list_ammo_tree(xingce_session: Optional[str] = Cookie(default=None)) -> dict
                 answer_map[key] = ans
         # 必须先父后子：tree → stage → field，保证建索引时父节点已在位
         nodes = conn.execute(
-            """SELECT id, parent_id, node_type, title, sort_order, bullet_id, arg_cats
+            """SELECT id, parent_id, node_type, title, sort_order, bullet_id, group_name, group_rule, arg_cats
                FROM ib_ammo_tree WHERE status='active'
                ORDER BY CASE node_type WHEN 'tree' THEN 0 WHEN 'stage' THEN 1 ELSE 2 END, sort_order"""
         ).fetchall()
@@ -1016,7 +1017,7 @@ def list_ammo_tree(xingce_session: Optional[str] = Cookie(default=None)) -> dict
         elif nt == "stage":
             s = {
                 "id": n["id"], "title": n["title"],
-                "arg_cats": _loads(n["arg_cats"], []), "fields": [],
+                "arg_cats": _loads(n["arg_cats"], []), "fields": [], "groups": {},
             }
             stage_idx[n["id"]] = s
             parent = tree_idx.get(n["parent_id"])
@@ -1027,7 +1028,18 @@ def list_ammo_tree(xingce_session: Optional[str] = Cookie(default=None)) -> dict
             if s is not None:
                 b = bullet_by_id.get(n["bullet_id"])
                 if b is not None:
-                    s["fields"].append({"id": n["id"], "bullet_id": n["bullet_id"], "bullet": b})
+                    item = {"id": n["id"], "bullet_id": n["bullet_id"], "bullet": b}
+                    s["fields"].append(item)
+                    # 并列组聚合：同阶段内 group_name 相同的字段归一组，rule 取该组首个字段的标记
+                    gname = n["group_name"] or "并列维度"
+                    grule = n["group_rule"] or "par"
+                    g = s["groups"].setdefault(gname, {"name": gname, "rule": grule, "fields": []})
+                    g["fields"].append(item)
+
+    # groups 字典转有序数组（nodes 已按 sort_order 排，dict 保序即组间先后）
+    for t in trees:
+        for s in t["stages"]:
+            s["groups"] = list(s["groups"].values())
 
     return {
         "ok": True,

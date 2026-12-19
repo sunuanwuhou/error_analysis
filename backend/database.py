@@ -1171,11 +1171,16 @@ def init_interview_boost_tables() -> None:
                 title TEXT NOT NULL DEFAULT '',
                 sort_order INT NOT NULL DEFAULT 0,
                 bullet_id TEXT NOT NULL DEFAULT '',
+                group_name TEXT NOT NULL DEFAULT '',
+                group_rule TEXT NOT NULL DEFAULT 'par',
                 arg_cats TEXT NOT NULL DEFAULT '[]',
                 status TEXT NOT NULL DEFAULT 'active',
                 created_at TIMESTAMP NOT NULL DEFAULT NOW()
             )"""
         )
+        # 兼容已建好的旧表：幂等补列
+        conn.execute("ALTER TABLE ib_ammo_tree ADD COLUMN IF NOT EXISTS group_name TEXT NOT NULL DEFAULT ''")
+        conn.execute("ALTER TABLE ib_ammo_tree ADD COLUMN IF NOT EXISTS group_rule TEXT NOT NULL DEFAULT 'par'")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_ib_ammo_tree_parent ON ib_ammo_tree(parent_id, status, sort_order)"
         )
