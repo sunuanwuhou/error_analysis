@@ -1160,6 +1160,25 @@ def init_interview_boost_tables() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_ib_ammo_scene_cat ON ib_ammo_bullet(scene, category, status)"
         )
+
+        # 弹药三级树：树 → 阶段 → 字段（自引用，子弹原文仍存 ib_ammo_bullet，本表只存结构与引用）
+        # 阶段可增删：status=deleted 为软删（可恢复），不物理删、不丢子弹。
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ib_ammo_tree (
+                id TEXT PRIMARY KEY,
+                parent_id TEXT NOT NULL DEFAULT '',
+                node_type TEXT NOT NULL DEFAULT 'stage',
+                title TEXT NOT NULL DEFAULT '',
+                sort_order INT NOT NULL DEFAULT 0,
+                bullet_id TEXT NOT NULL DEFAULT '',
+                arg_cats TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TIMESTAMP NOT NULL DEFAULT NOW()
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ib_ammo_tree_parent ON ib_ammo_tree(parent_id, status, sort_order)"
+        )
         conn.commit()
 
 

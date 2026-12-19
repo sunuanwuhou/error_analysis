@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { interviewBoostApi as api, type AmmoBullet, type ArgumentItem } from '@/api/interviewBoost'
+import {
+  interviewBoostApi as api,
+  type AmmoBullet, type ArgumentItem, type AmmoTree, type AmmoStage,
+} from '@/api/interviewBoost'
 
 const emit = defineEmits<{ ammoDrill: [questionId: string] }>()
 
 const loading = ref(true)
 const loadError = ref('')
-const bullets = ref<AmmoBullet[]>([])
+const bullets = ref<AmmoBullet[]>([]) // 平铺，供全库搜索
+const trees = ref<AmmoTree[]>([]) // 三级树：树 → 阶段 → 字段
 const tierLabel = ref<Record<string, string>>({})
 const total = ref(0)
 
@@ -17,21 +21,21 @@ const expandedBullets = ref<Set<string>>(new Set())
 const answerMap = ref<Record<string, { label: string; source: string; text: string }[]>>({})
 const openQuestionId = ref('') // 当前展开解析的真题 id（手风琴，一次一道）
 
-// 论证库：18 条按类别挂到答题动线环节，作为「论证弹药」随环节看
+// 论证库：按当前阶段的 arg_cats 挂接，作为「论证弹药」随阶段看
 const argBank = ref<ArgumentItem[]>([])
 const arguedIds = ref<Set<string>>(new Set()) // 本次已引用（点了就 +1，避免重复刷）
-const ARG_CATEGORY_TO_SLOT: Record<string, string> = {
-  金句: 'break', 意义: 'meaning', 原因: 'problem', 问题: 'problem',
-  对策: 'solution', 论证方法: 'frame',
+const ARG_CAT_TITLE: Record<string, string> = {
+  金句: '开头 / 收尾不知道怎么开口时，套一句',
+  意义: '意义讲不厚时，按层次展开',
+  原因: '找问题、挖成因时按角度展开',
+  问题: '提不出问题时按角度找、用对策反推',
+  对策: '对策写不具体时，照着展开',
+  论证方法: '把论点说厚的四种句式，全题通用',
 }
-const ARG_SLOT_TITLE: Record<string, string> = {
-  break: '开头不知道怎么开口时，套一句',
-  meaning: '意义讲不厚时，按层次展开',
-  problem: '提不出问题时按角度找、用对策反推',
-  solution: '对策写不具体时，照着展开',
-  frame: '把论点说厚的四种句式，全题通用',
-}
-const slotArgs = computed(() => argBank.value.filter((a) => ARG_CATEGORY_TO_SLOT[a.category] === selectedChain.value))
+const stageArgs = computed(() => {
+  const cats = currentStage.value?.arg_cats || []
+  return argBank.value.filter((a) => cats.includes(a.category))
+})
 async function citeArgument(a: ArgumentItem) {
   if (arguedIds.value.has(a.id)) return
   try {
@@ -43,117 +47,50 @@ async function citeArgument(a: ArgumentItem) {
   } catch { /* 引用计数失败不影响查看 */ }
 }
 
-// 答题动线：按教练主链把子弹归位（纯前端映射，不改数据）
-// 做事题分「组织管理 / 应急应变」两条线，各带事前→事中→事后
-type ChainKind = '分析' | '组织' | '应急'
-const selectedChain = ref('')
-const CHAIN: { key: string; label: string; kind: ChainKind; desc: string }[] = [
-  { key: 'break', label: '① 破题 · 定调', kind: '分析', desc: '开头亮判断：引用 / 现象定位 / 表态 / 辩证两端 / 点破本质 / 名言递进' },
-  { key: 'nature', label: '② 定性 · 挖深度', kind: '分析', desc: '给现象定性：精神价值 / 多元价值 / 人民性 / 深层解读 / 使用者主体' },
-  { key: 'meaning', label: '③ 讲意义', kind: '分析', desc: '分层讲价值：多主体 / 需求侧 / 三维比喻 / 破时空 / 产业基础 / 三保障' },
-  { key: 'problem', label: '④ 讲问题 · 挖成因', kind: '分析', desc: '理性看隐患：动力机制 / 供需矛盾 / 执行走样 / 观念升级' },
-  { key: 'solution', label: '⑤ 讲对策 · 开药方', kind: '分析', desc: '给解决办法：监管服务 / 多方协同 / 闭环管理 / 制度体系 等' },
-  { key: 'frame', label: '⑥ 贯穿骨架', kind: '分析', desc: '撑起整篇结构：知行理论 / 比喻骨架 / 三段对策 / 全过程防护' },
-  { key: 'ending', label: '⑦ 结尾 · 升华', kind: '分析', desc: '收束表态：青年升华 / 目标回扣' },
-  { key: 'org_before', label: '⑧A 组织 · 事前', kind: '组织', desc: '调研→摸底→筹备→设计→场地→宣传→兜底，按做事先后排' },
-  { key: 'org_during', label: '⑨A 组织 · 事中', kind: '组织', desc: '帮扶 / 办活动 / 公平安全 / 摊位规划 / 冷清破题 / 线上保障' },
-  { key: 'org_after', label: '⑩A 组织 · 事后', kind: '组织', desc: '收尾防反弹：长效机制（回访 / 巡查 / 动态评估）' },
-  { key: 'emg_before', label: '⑧B 应急 · 事前', kind: '应急', desc: '接诉核实：安抚到位→赶赴现场摸实情' },
-  { key: 'emg_during', label: '⑨B 应急 · 事中', kind: '应急', desc: '控险止损→分类处置→疏堵结合→借力协同→多部门联动' },
-  { key: 'emg_after', label: '⑩B 应急 · 事后', kind: '应急', desc: '收尾防反弹：长效机制 + 溯源整改' },
-]
-// 每颗子弹归到哪个环节：先看分析类，做事类再按 category 分组织/应急、按 subnode 分事前事中事后
-function slotOf(b: AmmoBullet): string {
-  const c = b.category, s = b.subnode
-  if (c === '开头') return 'break'
-  if (c === '定性') return ['辩证破题', '本质定性', '名言破题'].includes(s) ? 'break' : 'nature'
-  if (c === '影响') return 'meaning'
-  if (c === '成因') return 'problem'
-  if (c === '药方') return 'solution'
-  if (c === '结尾') return 'ending'
-  if (c === '骨架') return 'frame'
-  if (c === '组织管理' || c === '应急应变') {
-    const p = c === '应急应变' ? 'emg' : 'org'
-    if (s.startsWith('事前')) return `${p}_before`
-    if (s.startsWith('事中')) return `${p}_during`
-    if (s.startsWith('事后')) return `${p}_after`
-  }
-  return 'frame'
-}
-// 环节内的呈现结构：块间是先后/分类，块内一律并列。
-// 分析环节 = 不同角度任选（单块并列）；做事环节 = 按做事先后分块，块内多颗并列。
-// 纯展示层，子弹原文与数据库字段一字不动。
-type Phase = { label: string; kws: string[] }
-const PHASES: Record<string, Phase[]> = {
-  // —— 综合分析：每个环节内部是并列的不同角度/手法，任选或叠加 ——
-  break: [{ label: '并列 · 破题手法任选', kws: [] }],
-  nature: [{ label: '并列 · 定性角度任选', kws: [] }],
-  meaning: [{ label: '并列 · 意义角度任选', kws: [] }],
-  problem: [{ label: '并列 · 成因角度任选', kws: [] }],
-  solution: [
-    { label: '通用打底 · 并列可选', kws: ['监管服务', '多方协同', '闭环管理', '制度体系', '养管并重'] },
-    { label: '场景专项 · 按题挑', kws: [] },
-  ],
-  frame: [
-    { label: '整套主链 · 从头到尾', kws: ['综合分析主链', '政策落实四步链'] },
-    { label: '结构手法 · 并列任选', kws: [] },
-  ],
-  ending: [{ label: '并列 · 收尾方式任选', kws: [] }],
-  // —— 做事：组织管理线，块间先后、块内并列 ——
-  org_before: [
-    { label: '阶段① 摸清底数', kws: ['调研', '摸底对接'] },
-    { label: '阶段② 定方案标准', kws: ['方案筹备'] },
-    { label: '阶段③ 设计内容', kws: ['主题线路', '活动内容'] },
-    { label: '阶段④ 场地阵地', kws: ['场地规划', '阵地建设'] },
-    { label: '阶段⑤ 宣传造势', kws: ['宣传动员'] },
-    { label: '阶段⑥ 兜底预案', kws: ['天气兜底'] },
-  ],
-  org_during: [
-    { label: '阶段① 现场布置', kws: ['摊位规划'] },
-    { label: '阶段② 破冷场', kws: ['冷清破题'] },
-    { label: '阶段③ 开展活动', kws: ['办展办活动'] },
-    { label: '阶段④ 现场保障', kws: ['公平安全', '线上保障'] },
-    { label: '阶段⑤ 帮扶服务', kws: ['帮扶指导'] },
-  ],
-  org_after: [{ label: '长效机制 · 收尾防反弹', kws: [] }],
-  // —— 做事：应急应变线 ——
-  emg_before: [{ label: '接诉核实 · 先安抚再赶赴', kws: [] }],
-  emg_during: [
-    { label: '阶段① 摸清与稳住', kws: ['查因溯源', '控险止损'] },
-    { label: '阶段② 分类施策', kws: ['分类处置', '疏堵结合'] },
-    { label: '阶段③ 协同联动', kws: ['借力协同', '多部门协同'] },
-    { label: '阶段④ 兜底替代', kws: ['便民替代', '专项处置'] },
-  ],
-  emg_after: [{ label: '长效机制 · 溯源整改防反弹', kws: [] }],
-}
-// 一颗子弹落在第几块：按 subnode 关键词匹配；单块环节恒为 0；未命中归最后一块
-function phaseIndexOf(b: AmmoBullet, key: string): number {
-  const defs = PHASES[key] || []
-  if (defs.length <= 1) return 0
-  for (let i = 0; i < defs.length; i++) {
-    if (defs[i].kws.some((kw) => b.subnode.includes(kw))) return i
-  }
-  return defs.length - 1
-}
-const CHAIN_LABEL: Record<string, string> = {
-  break: '破题', nature: '定性', meaning: '意义', problem: '问题', solution: '对策', frame: '骨架', ending: '结尾',
-  org_before: '组织·事前', org_during: '组织·事中', org_after: '组织·事后',
-  emg_before: '应急·事前', emg_during: '应急·事中', emg_after: '应急·事后',
-}
-function selectChain(key: string) {
-  selectedChain.value = key
+// 三级树数据驱动导航：树 → 阶段 → 字段（字段即子弹引用，原文不动）
+// 阶段可增删、字段可挪，全部来自 ib_ammo_tree；前端只读，不硬编码任何环节。
+const selectedTreeId = ref('')
+const selectedStageId = ref('')
+const expandedTrees = ref<Set<string>>(new Set())
+
+const currentTree = computed(() => trees.value.find((t) => t.id === selectedTreeId.value))
+const currentStage = computed(() => currentTree.value?.stages.find((s) => s.id === selectedStageId.value))
+// 当前阶段的字段 → 子弹列表
+const stageBullets = computed(() => currentStage.value?.fields.map((f) => f.bullet) || [])
+
+function selectTree(treeId: string) {
+  selectedTreeId.value = treeId
+  expandedTrees.value = new Set([...expandedTrees.value, treeId])
+  const t = trees.value.find((x) => x.id === treeId)
+  selectedStageId.value = t?.stages[0]?.id || ''
   keyword.value = ''
+}
+function selectStage(treeId: string, stageId: string) {
+  selectedTreeId.value = treeId
+  selectedStageId.value = stageId
+  keyword.value = ''
+}
+function toggleTree(treeId: string) {
+  const s = new Set(expandedTrees.value)
+  if (s.has(treeId)) s.delete(treeId)
+  else s.add(treeId)
+  expandedTrees.value = s
 }
 
 onMounted(async () => {
   try {
-    const [data, args] = await Promise.all([api.ammo(), api.argumentBank()])
+    const [data, args] = await Promise.all([api.ammoTree(), api.argumentBank()])
+    trees.value = data.trees || []
     bullets.value = data.bullets || []
     tierLabel.value = data.tier_label || {}
     total.value = data.total || 0
     answerMap.value = data.answer_map || {}
     argBank.value = args.items || []
-    if (!selectedChain.value && CHAIN.length) selectedChain.value = CHAIN[0].key
+    if (!selectedTreeId.value && trees.value.length) {
+      selectedTreeId.value = trees.value[0].id
+      expandedTrees.value = new Set([trees.value[0].id])
+      selectedStageId.value = trees.value[0].stages[0]?.id || ''
+    }
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -218,42 +155,30 @@ const filteredBullets = computed(() => {
   return list
 })
 
-// 把全部子弹按 13 环节分组
-const chainGroups = computed(() => CHAIN.map((c) => ({
-  ...c,
-  bullets: bullets.value.filter((b) => slotOf(b) === c.key),
-})))
-const chainBullets = computed(() => {
-  const list = chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || []
-  return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
-})
-
-// 当前环节按 PHASES 切成若干块；块间有先后/分类，块内并列
-const phaseBlocks = computed(() => {
-  const key = selectedChain.value
-  const defs = PHASES[key] || []
-  const list = chainBullets.value
-  return defs.map((d, i) => ({
-    label: d.label,
-    bullets: list.filter((b) => phaseIndexOf(b, key) === i),
-  })).filter((blk) => blk.bullets.length)
-})
-
 const headTitle = computed(() => {
   if (isSearching.value) return `全库搜索「${keyword.value.trim()}」`
-  const g = CHAIN.find((c) => c.key === selectedChain.value)
-  return g ? g.label : '答题动线'
+  return currentStage.value?.title || '答题动线'
+})
+const headSub = computed(() => {
+  if (isSearching.value) return `全库搜索 · 命中 ${shownBullets.value.length} 颗`
+  const t = currentTree.value?.title || ''
+  return `${t} · 本阶段 ${shownBullets.value.length} 颗 · 字段并列，任选或叠加`
 })
 
-// 卡片网格数据源：搜索时看全库命中，平时看当前环节
-const shownBullets = computed(() => isSearching.value ? filteredBullets.value : chainBullets.value)
-// 展示块：平时用分块（块间先后、块内并列）；搜索时降级为单块平铺，并标注所属环节
-const displayBlocks = computed(() => {
-  if (isSearching.value) {
-    return [{ label: '', bullets: shownBullets.value }]
-  }
-  return phaseBlocks.value
+// 卡片数据源：搜索看全库命中，平时看当前阶段字段
+const shownBullets = computed(() => {
+  const list = isSearching.value ? filteredBullets.value : stageBullets.value
+  return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
 })
+// 子弹所属阶段标签（搜索时用）：从树表反查
+function stageLabelOf(bulletId: string): string {
+  for (const t of trees.value) {
+    for (const s of t.stages) {
+      if (s.fields.some((f) => f.bullet_id === bulletId)) return s.title
+    }
+  }
+  return ''
+}
 </script>
 
 <template>
@@ -266,52 +191,40 @@ const displayBlocks = computed(() => {
           <h3>答题动线</h3>
           <span class="abl-total">{{ total }} 颗</span>
         </div>
-        <p class="abl-chain-intro">按答题时"在哪一步用"归位，{{ total }} 颗分成 13 环节。做事题分组织 / 应急两条线。子弹内容与数据一字未改。</p>
-        <div class="abl-chain-group-label">综合分析题 →</div>
-        <div
-          v-for="g in chainGroups.filter(x => x.kind === '分析')"
-          :key="g.key"
-          class="abl-chain-item"
-          :class="{ active: selectedChain === g.key }"
-          @click="selectChain(g.key)"
-        >
-          <span class="abl-chain-kind an">分析</span>
-          <span class="abl-chain-label">{{ g.label }}</span>
-          <em>{{ g.bullets.length }}</em>
+        <p class="abl-chain-intro">三级结构：<b>树 → 阶段 → 字段</b>。阶段按体制内做事顺序 / 答题逻辑排，阶段内字段并列任选。共 {{ total }} 颗，子弹原文一字未改。</p>
+        <div v-for="t in trees" :key="t.id" class="abl-tree-group">
+          <div
+            class="abl-tree-root"
+            :class="{ active: selectedTreeId === t.id }"
+            @click="selectTree(t.id)"
+          >
+            <span class="abl-arrow">{{ expandedTrees.has(t.id) ? '▾' : '▸' }}</span>
+            <span class="abl-root-title">{{ t.title }}</span>
+            <em class="abl-root-count">{{ t.stages.reduce((n, s) => n + s.fields.length, 0) }}</em>
+            <span class="abl-arrow" @click.stop="toggleTree(t.id)">{{ expandedTrees.has(t.id) ? '−' : '+' }}</span>
+          </div>
+          <div v-if="expandedTrees.has(t.id)" class="abl-tree-children">
+            <div
+              v-for="(s, si) in t.stages"
+              :key="s.id"
+              class="abl-tree-child"
+              :class="{ active: selectedStageId === s.id && selectedTreeId === t.id }"
+              @click="selectStage(t.id, s.id)"
+            >
+              <span class="abl-child-num">{{ si + 1 }}</span>
+              <span class="abl-child-title">{{ s.title }}</span>
+              <em>{{ s.fields.length }}</em>
+            </div>
+          </div>
         </div>
-        <div class="abl-chain-group-label">做事题 · 组织管理线 →</div>
-        <div
-          v-for="g in chainGroups.filter(x => x.kind === '组织')"
-          :key="g.key"
-          class="abl-chain-item"
-          :class="{ active: selectedChain === g.key }"
-          @click="selectChain(g.key)"
-        >
-          <span class="abl-chain-kind doing">组织</span>
-          <span class="abl-chain-label">{{ g.label }}</span>
-          <em>{{ g.bullets.length }}</em>
-        </div>
-        <div class="abl-chain-group-label">做事题 · 应急应变线 →</div>
-        <div
-          v-for="g in chainGroups.filter(x => x.kind === '应急')"
-          :key="g.key"
-          class="abl-chain-item"
-          :class="{ active: selectedChain === g.key }"
-          @click="selectChain(g.key)"
-        >
-          <span class="abl-chain-kind emg">应急</span>
-          <span class="abl-chain-label">{{ g.label }}</span>
-          <em>{{ g.bullets.length }}</em>
-        </div>
-        <p class="abl-tree-note">依据陪练聊天里教练讲的主链归位。每个环节内分若干块：块间有先后（做事）或分类（分析），块内子弹并列可选。原文完整保留，下方搜索为全库搜索。</p>
+        <p class="abl-tree-note">阶段可增删、字段可挪，由维护者按教练主链更新。阶段之间有先后，阶段内字段并列可选、可叠加。原文完整保留，下方搜索为全库搜索。</p>
       </aside>
 
       <section class="abl-list">
         <div class="abl-list-head">
           <div>
             <h2>{{ headTitle }}</h2>
-            <span v-if="isSearching" class="abl-list-sub">全库搜索 · 命中 {{ shownBullets.length }} 颗 · 每张卡片标注所属场景 / 题型 / 节点</span>
-            <span v-else class="abl-list-sub">{{ CHAIN.find(c => c.key === selectedChain)?.desc }} · 本环节 {{ shownBullets.length }} 颗</span>
+            <span class="abl-list-sub">{{ headSub }}<template v-if="isSearching"> · 每张卡片标注所属阶段</template></span>
           </div>
           <div class="abl-filters">
             <select v-model="tierFilter" class="abl-select">
@@ -327,46 +240,43 @@ const displayBlocks = computed(() => {
         <!-- 使用说明：概要讲清子弹库怎么设计、怎么用 -->
         <div v-if="showHelp" class="abl-help">
           <div class="abl-help-head">
-            <b>子弹库 · 怎么设计、怎么用</b>
+            <b>子弹库 · 怎么用</b>
             <button class="abl-help-close" @click="showHelp = false">收起 ×</button>
           </div>
           <div class="abl-help-grid">
             <section class="abl-help-col">
-              <h4>它是什么 · 怎么设计的</h4>
-              <p>把面试真题答案里反复用到的"得分点"洗成一颗颗<b>子弹</b>，按<b>答题时在哪一步用</b>归位成一条动线。原文与数据一字未改，只换了个按场景取用的排法。</p>
+              <h4>它是什么 · 三级结构</h4>
+              <p>把面试真题答案里反复用到的"得分点"洗成一颗颗<b>子弹</b>，按<b>答题时在哪一步用</b>归位。原文与数据一字未改，只换了个按场景取用的排法。</p>
               <ul>
-                <li><b>7 分析环节</b>：破题→定性→意义→问题→对策→骨架→结尾，按思考顺序排；每个环节里的子弹是<b>并列的任选角度</b>（对策 / 骨架环节还分了"通用 / 场景""主链 / 手法"两组），不是排队做完。</li>
-                <li><b>6 做事环节</b>：组织管理、应急应变各一条线，各分事前 / 事中 / 事后。环节内再<b>按做事先后分块</b>（如组织事前：摸清底数→定方案→设计内容→场地→宣传→兜底），块间有先后、<b>块内子弹并列可选</b>。</li>
+                <li><b>树</b>：三棵——综合分析、组织管理、应急应变，对应三类题。</li>
+                <li><b>阶段</b>：每棵树下按<b>体制内做事顺序 / 答题逻辑</b>排（如组织管理：摸清底数→定方案→设计内容→…→长效）。阶段之间有先后。</li>
+                <li><b>字段</b>：每个阶段里的子弹，<b>并列关系</b>——任选一颗或几颗叠加，不用挨个做完。</li>
                 <li><b>频次标签</b>（红＝全局高频…灰＝细节）标这颗子弹在真题里出现得多不多，可按需筛选。</li>
-                <li><b>论证弹药</b>：每个环节底下挂的论证句式，从论证库按类别接进来，点"引用"记一次使用。</li>
+                <li><b>论证弹药</b>：每个阶段底下挂的论证句式，从论证库按类别接进来，点"引用"记一次使用。</li>
               </ul>
             </section>
             <section class="abl-help-col">
               <h4>怎么用 · 备考动线</h4>
               <ol>
-                <li><b>先认环节</b>：左边点你卡住的那一步（如"讲对策"），只看这一环节的子弹，不淹没在全库里。</li>
+                <li><b>先选树、再选阶段</b>：左边展开树，点你卡住的那一个阶段（如组织管理 → 现场保障），只看这一阶段的子弹，不淹没在全库里。</li>
                 <li><b>看短标签、点开看原文</b>：每张卡先扫标题和提纲短标签，做法默认收起，点开才看完整操作，别一上来就啃长文。</li>
-                <li><b>顺序套用</b>：只按环节的<b>块标题</b>走先后（如"阶段① 摸清底数"→"阶段② 定方案"）；同一块里的几颗是并列，按题目挑一颗或叠加，不用挨个做完。分析环节整块并列，挑贴合题目的角度讲即可。</li>
+                <li><b>顺着阶段走、阶段内挑着用</b>：答题按阶段的先后往下走；同一阶段里的几颗是并列，按题目挑一颗或叠加即可。</li>
                 <li><b>看案例与真题</b>：点"展开案例 / 真题"看这颗子弹落在哪些题、粉笔解析，点真题可看解析全文。</li>
                 <li><b>去实战</b>：点"用这颗去练 →"直接带着命中真题进陪练，练完到实战训练 / 复盘接着走。</li>
-                <li><b>找不到就全库搜</b>：顶部搜索框按标题 / 做法 / 真题 / 案例全文搜，搜到会标出它属于哪个环节。</li>
+                <li><b>找不到就全库搜</b>：顶部搜索框按标题 / 做法 / 真题 / 案例全文搜，搜到会标出它属于哪个阶段。</li>
               </ol>
             </section>
           </div>
         </div>
 
-        <div v-if="!shownBullets.length" class="abl-empty">这个节点还没有子弹。</div>
+        <div v-if="!shownBullets.length" class="abl-empty">这个阶段还没有字段。</div>
         <div v-else class="abl-phase-list">
-        <section v-for="(blk, bi) in displayBlocks" :key="bi" class="abl-phase">
-          <div v-if="!isSearching" class="abl-phase-head">
-            <span class="abl-phase-name">{{ blk.label }}</span>
-            <span class="abl-phase-count">{{ blk.bullets.length }} 颗 · {{ blk.bullets.length > 1 ? '并列可选' : '' }}</span>
-          </div>
+        <section class="abl-phase">
           <div class="abl-card-grid">
-        <article v-for="b in blk.bullets" :key="b.bullet_id" class="abl-card"
+        <article v-for="b in shownBullets" :key="b.bullet_id" class="abl-card"
           :class="{ 'abl-card-expanded': expandedBullets.has(b.bullet_id) }">
           <div class="abl-card-top">
-            <span v-if="isSearching" class="abl-stepno search-slot">{{ CHAIN_LABEL[slotOf(b)] }}</span>
+            <span v-if="isSearching" class="abl-stepno search-slot">{{ stageLabelOf(b.bullet_id) }}</span>
             <span class="abl-card-id">{{ b.bullet_id }}</span>
             <span class="abl-tier" :class="`tier-${b.freq_tier}`">{{ b.tier_label }}</span>
             <span v-for="tag in b.tags_list" :key="tag" class="abl-tag">{{ tag }}</span>
@@ -456,14 +366,14 @@ const displayBlocks = computed(() => {
         </section>
         </div>
 
-        <!-- 论证弹药：按当前环节挂接论证库条目，默认收起，点开可引用 -->
-        <details v-if="!isSearching && slotArgs.length" class="abl-argbox">
+        <!-- 论证弹药：按当前阶段的 arg_cats 挂接论证库条目，默认收起，点开可引用 -->
+        <details v-if="!isSearching && stageArgs.length" class="abl-argbox">
           <summary class="abl-argbox-sum">
-            🧠 论证弹药 · 本环节可用 {{ slotArgs.length }} 条
-            <span class="abl-argbox-tip">{{ ARG_SLOT_TITLE[selectedChain] || '' }}</span>
+            🧠 论证弹药 · 本阶段可用 {{ stageArgs.length }} 条
+            <span class="abl-argbox-tip">{{ (currentStage?.arg_cats || []).map(c => ARG_CAT_TITLE[c] || c).join(' / ') }}</span>
           </summary>
           <div class="abl-argbox-body">
-            <div v-for="a in slotArgs" :key="a.id" class="abl-arg-item">
+            <div v-for="a in stageArgs" :key="a.id" class="abl-arg-item">
               <div class="abl-arg-head">
                 <span class="abl-arg-cat">{{ a.category }}</span>
                 <b>{{ a.title }}</b>
@@ -510,8 +420,11 @@ const displayBlocks = computed(() => {
 .abl-tree-root:hover { background: #f8f9fc; }
 .abl-tree-root.active { background: #eef2ff; color: #1e3a8a; }
 .abl-root-title { flex: 1; }
+.abl-root-count { font-style: normal; font-size: 11px; color: #9ca3af; background: #f3f4f6; padding: 0 6px; border-radius: 999px; }
+.abl-tree-children { margin: 2px 0 6px; padding-left: 6px; border-left: 1px solid #e8edf5; }
 .abl-arrow { font-size: 11px; color: #9ca3af; }
 .abl-tree-child { display: flex; align-items: center; gap: 5px; padding: 5px 6px 5px 14px; font-size: 13px; color: #4b5563; }
+.abl-tree-child em { font-style: normal; font-size: 11px; color: #9ca3af; margin-left: auto; }
 .abl-tree-child-l3 { padding-left: 32px; }
 .abl-tree-child-l4 { padding-left: 52px; }
 .abl-phase-group { margin: 1px 0; }

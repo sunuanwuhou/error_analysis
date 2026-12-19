@@ -953,6 +953,93 @@ def list_ammo(xingce_session: Optional[str] = Cookie(default=None)) -> dict[str,
     }
 
 
+@router.get("/knowledge/tree")
+def list_ammo_tree(xingce_session: Optional[str] = Cookie(default=None)) -> dict[str, Any]:
+    """三级树：树 → 阶段 → 字段（子弹引用）。阶段可增删、字段可挪，全部来自 ib_ammo_tree。
+    子弹原文与详情仍取 ib_ammo_bullet，本接口只按树表结构重新组织，零改动原文。
+    前端弹药库只读本接口：树导航 + 平铺子弹（供搜索）+ 命中真题解析。
+    """
+    require_module(xingce_session, "interview")
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT bullet_id, scene, category, subnode, primary_node, title, hint,
+                      case_details, tags, freq_tier, freq_stats, sort_order, steps, source_questions, groups
+               FROM ib_ammo_bullet WHERE status='active'"""
+        ).fetchall()
+        bullet_by_id: dict[str, dict[str, Any]] = {}
+        hit_ids: set[str] = set()
+        for r in rows:
+            b = {
+                "bullet_id": r["bullet_id"], "scene": r["scene"], "category": r["category"],
+                "subnode": r["subnode"], "primary_node": r["primary_node"], "title": r["title"],
+                "hint": r["hint"], "case_details_list": _loads(r["case_details"], []),
+                "tags_list": _loads(r["tags"], []), "freq_tier": r["freq_tier"],
+                "tier_label": AMMO_TIER_LABEL.get(r["freq_tier"], r["freq_tier"]),
+                "freq_stats": _loads(r["freq_stats"], {}), "sort_order": r["sort_order"],
+                "steps_list": _loads(r["steps"], []) if "steps" in r.keys() else [],
+                "source_questions": _loads(r["source_questions"], []) if "source_questions" in r.keys() else [],
+                "groups_list": _loads(r["groups"], []) if "groups" in r.keys() else [],
+            }
+            bullet_by_id[b["bullet_id"]] = b
+            for hq in (b["freq_stats"].get("hit_questions") or []):
+                hid = str(hq.get("id") or "")
+                if hid:
+                    hit_ids.add(hid[:8])
+        answer_map: dict[str, list[dict[str, Any]]] = {}
+        if hit_ids:
+            qrows = conn.execute(
+                "SELECT id, reference_answers, sample_answer FROM ib_questions WHERE status='active'"
+            ).fetchall()
+            for q in qrows:
+                key = str(q["id"])[:8]
+                if key not in hit_ids:
+                    continue
+                ans = _reference_answers(q)
+                ans.sort(key=lambda a: 0 if "粉笔" in (str(a.get("label") or "") + str(a.get("source") or "")) else 1)
+                answer_map[key] = ans
+        # 必须先父后子：tree → stage → field，保证建索引时父节点已在位
+        nodes = conn.execute(
+            """SELECT id, parent_id, node_type, title, sort_order, bullet_id, arg_cats
+               FROM ib_ammo_tree WHERE status='active'
+               ORDER BY CASE node_type WHEN 'tree' THEN 0 WHEN 'stage' THEN 1 ELSE 2 END, sort_order"""
+        ).fetchall()
+
+    trees: list[dict[str, Any]] = []
+    tree_idx: dict[str, dict[str, Any]] = {}
+    stage_idx: dict[str, dict[str, Any]] = {}
+    for n in nodes:
+        nt = n["node_type"]
+        if nt == "tree":
+            t = {"id": n["id"], "title": n["title"], "stages": []}
+            trees.append(t)
+            tree_idx[n["id"]] = t
+        elif nt == "stage":
+            s = {
+                "id": n["id"], "title": n["title"],
+                "arg_cats": _loads(n["arg_cats"], []), "fields": [],
+            }
+            stage_idx[n["id"]] = s
+            parent = tree_idx.get(n["parent_id"])
+            if parent is not None:
+                parent["stages"].append(s)
+        elif nt == "field":
+            s = stage_idx.get(n["parent_id"])
+            if s is not None:
+                b = bullet_by_id.get(n["bullet_id"])
+                if b is not None:
+                    s["fields"].append({"id": n["id"], "bullet_id": n["bullet_id"], "bullet": b})
+
+    return {
+        "ok": True,
+        "total": len(bullet_by_id),
+        "trees": trees,
+        "bullets": list(bullet_by_id.values()),
+        "answer_map": answer_map,
+        "tier_label": AMMO_TIER_LABEL,
+        "tier_order": list(AMMO_TIER_ORDER),
+    }
+
+
 # --------------------------- 树形可编辑知识库 ---------------------------
 # 内置节点：一级三块（不可增删改），二级种子节点由 seed 写入用户名下后可编辑
 IB_BUILTIN_ROOTS = [

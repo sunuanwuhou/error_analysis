@@ -172,6 +172,33 @@ export interface AmmoBullet {
   /** v9：做法按视角分组（一颗子弹=一个调用框架，做法分3-5组常显） */
   groups_list?: { name: string; items: string[] }[]
 }
+/** 三级树：树 → 阶段 → 字段（字段引用子弹原文） */
+export interface AmmoField {
+  id: string
+  bullet_id: string
+  bullet: AmmoBullet
+}
+export interface AmmoStage {
+  id: string
+  title: string
+  /** 该阶段可挂的论证库类别 */
+  arg_cats: string[]
+  fields: AmmoField[]
+}
+export interface AmmoTree {
+  id: string
+  title: string
+  stages: AmmoStage[]
+}
+export interface AmmoTreeViewResult {
+  ok: boolean
+  total: number
+  trees: AmmoTree[]
+  bullets: AmmoBullet[]
+  answer_map: Record<string, ReferenceAnswer[]>
+  tier_label: Record<string, string>
+  tier_order: string[]
+}
 export interface AmmoTreeResult {
   ok: boolean
   total: number
@@ -406,6 +433,9 @@ export const interviewBoostApi = {
   },
   ammo() {
     return request<AmmoTreeResult>('/knowledge/ammo')
+  },
+  ammoTree() {
+    return request<AmmoTreeViewResult>('/knowledge/tree')
   },
   ibListNodes() {
     return request<{ ok: boolean; builtin: { id: string; title: string }[]; custom_nodes: IbKnowledgeNode[] }>(
