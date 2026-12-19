@@ -80,29 +80,65 @@ function slotOf(b: AmmoBullet): string {
   }
   return 'frame'
 }
-// 做事环节内的先后顺序：按 subnode 关键词打权重，覆盖 sort_order（调研第一、兜底收尾）
-// 纯展示层排序，子弹原文与数据库字段一字不动
-const STEP_ORDER: Record<string, string[]> = {
-  org_before: ['调研', '摸底对接', '方案筹备', '主题线路', '活动内容', '场地规划', '阵地建设', '宣传动员', '天气兜底'],
-  emg_before: ['接诉核实'],
-  org_during: ['摊位规划', '冷清破题', '办展办活动', '帮扶指导', '公平安全', '线上保障'],
-  emg_during: ['查因溯源', '控险止损', '分类处置', '疏堵结合', '借力协同', '多部门协同', '便民替代', '专项处置'],
-  org_after: ['长效机制'],
-  emg_after: ['长效机制'],
+// 环节内的呈现结构：块间是先后/分类，块内一律并列。
+// 分析环节 = 不同角度任选（单块并列）；做事环节 = 按做事先后分块，块内多颗并列。
+// 纯展示层，子弹原文与数据库字段一字不动。
+type Phase = { label: string; kws: string[] }
+const PHASES: Record<string, Phase[]> = {
+  // —— 综合分析：每个环节内部是并列的不同角度/手法，任选或叠加 ——
+  break: [{ label: '并列 · 破题手法任选', kws: [] }],
+  nature: [{ label: '并列 · 定性角度任选', kws: [] }],
+  meaning: [{ label: '并列 · 意义角度任选', kws: [] }],
+  problem: [{ label: '并列 · 成因角度任选', kws: [] }],
+  solution: [
+    { label: '通用打底 · 并列可选', kws: ['监管服务', '多方协同', '闭环管理', '制度体系', '养管并重'] },
+    { label: '场景专项 · 按题挑', kws: [] },
+  ],
+  frame: [
+    { label: '整套主链 · 从头到尾', kws: ['综合分析主链', '政策落实四步链'] },
+    { label: '结构手法 · 并列任选', kws: [] },
+  ],
+  ending: [{ label: '并列 · 收尾方式任选', kws: [] }],
+  // —— 做事：组织管理线，块间先后、块内并列 ——
+  org_before: [
+    { label: '阶段① 摸清底数', kws: ['调研', '摸底对接'] },
+    { label: '阶段② 定方案标准', kws: ['方案筹备'] },
+    { label: '阶段③ 设计内容', kws: ['主题线路', '活动内容'] },
+    { label: '阶段④ 场地阵地', kws: ['场地规划', '阵地建设'] },
+    { label: '阶段⑤ 宣传造势', kws: ['宣传动员'] },
+    { label: '阶段⑥ 兜底预案', kws: ['天气兜底'] },
+  ],
+  org_during: [
+    { label: '阶段① 现场布置', kws: ['摊位规划'] },
+    { label: '阶段② 破冷场', kws: ['冷清破题'] },
+    { label: '阶段③ 开展活动', kws: ['办展办活动'] },
+    { label: '阶段④ 现场保障', kws: ['公平安全', '线上保障'] },
+    { label: '阶段⑤ 帮扶服务', kws: ['帮扶指导'] },
+  ],
+  org_after: [{ label: '长效机制 · 收尾防反弹', kws: [] }],
+  // —— 做事：应急应变线 ——
+  emg_before: [{ label: '接诉核实 · 先安抚再赶赴', kws: [] }],
+  emg_during: [
+    { label: '阶段① 摸清与稳住', kws: ['查因溯源', '控险止损'] },
+    { label: '阶段② 分类施策', kws: ['分类处置', '疏堵结合'] },
+    { label: '阶段③ 协同联动', kws: ['借力协同', '多部门协同'] },
+    { label: '阶段④ 兜底替代', kws: ['便民替代', '专项处置'] },
+  ],
+  emg_after: [{ label: '长效机制 · 溯源整改防反弹', kws: [] }],
 }
-function stepWeight(b: AmmoBullet): number {
-  const order = STEP_ORDER[slotOf(b)]
-  if (!order) return 0
-  const i = order.findIndex((kw) => b.subnode.includes(kw))
-  return i < 0 ? 99 : i
+// 一颗子弹落在第几块：按 subnode 关键词匹配；单块环节恒为 0；未命中归最后一块
+function phaseIndexOf(b: AmmoBullet, key: string): number {
+  const defs = PHASES[key] || []
+  if (defs.length <= 1) return 0
+  for (let i = 0; i < defs.length; i++) {
+    if (defs[i].kws.some((kw) => b.subnode.includes(kw))) return i
+  }
+  return defs.length - 1
 }
-// 做事卡片上显示的"第 N 步"：同一步并列多颗共用一个号
-function stepNoOf(b: AmmoBullet): number {
-  if (isSearching.value) return 0
-  const g = chainGroups.value.find((x) => x.key === selectedChain.value)
-  if (!g || g.kind === '分析') return 0
-  const weights = [...new Set(g.bullets.map(stepWeight))].sort((a, z) => a - z)
-  return weights.indexOf(stepWeight(b)) + 1
+const CHAIN_LABEL: Record<string, string> = {
+  break: '破题', nature: '定性', meaning: '意义', problem: '问题', solution: '对策', frame: '骨架', ending: '结尾',
+  org_before: '组织·事前', org_during: '组织·事中', org_after: '组织·事后',
+  emg_before: '应急·事前', emg_during: '应急·事中', emg_after: '应急·事后',
 }
 function selectChain(key: string) {
   selectedChain.value = key
@@ -182,15 +218,25 @@ const filteredBullets = computed(() => {
   return list
 })
 
-// 把全部子弹按 13 环节分组；做事环节内部按 stepWeight 排先后
-const chainGroups = computed(() => CHAIN.map((c) => {
-  const list = bullets.value.filter((b) => slotOf(b) === c.key)
-  if (c.kind !== '分析') list.sort((a, b) => stepWeight(a) - stepWeight(b))
-  return { ...c, bullets: list }
-}))
+// 把全部子弹按 13 环节分组
+const chainGroups = computed(() => CHAIN.map((c) => ({
+  ...c,
+  bullets: bullets.value.filter((b) => slotOf(b) === c.key),
+})))
 const chainBullets = computed(() => {
   const list = chainGroups.value.find((g) => g.key === selectedChain.value)?.bullets || []
   return tierFilter.value ? list.filter((b) => b.freq_tier === tierFilter.value) : list
+})
+
+// 当前环节按 PHASES 切成若干块；块间有先后/分类，块内并列
+const phaseBlocks = computed(() => {
+  const key = selectedChain.value
+  const defs = PHASES[key] || []
+  const list = chainBullets.value
+  return defs.map((d, i) => ({
+    label: d.label,
+    bullets: list.filter((b) => phaseIndexOf(b, key) === i),
+  })).filter((blk) => blk.bullets.length)
 })
 
 const headTitle = computed(() => {
@@ -201,6 +247,13 @@ const headTitle = computed(() => {
 
 // 卡片网格数据源：搜索时看全库命中，平时看当前环节
 const shownBullets = computed(() => isSearching.value ? filteredBullets.value : chainBullets.value)
+// 展示块：平时用分块（块间先后、块内并列）；搜索时降级为单块平铺，并标注所属环节
+const displayBlocks = computed(() => {
+  if (isSearching.value) {
+    return [{ label: '', bullets: shownBullets.value }]
+  }
+  return phaseBlocks.value
+})
 </script>
 
 <template>
@@ -250,7 +303,7 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
           <span class="abl-chain-label">{{ g.label }}</span>
           <em>{{ g.bullets.length }}</em>
         </div>
-        <p class="abl-tree-note">依据陪练聊天里教练讲的主链归位；组织线按做事先后排（调研第一、兜底收尾），同一步里子弹并列。原文完整保留，下方搜索为全库搜索。</p>
+        <p class="abl-tree-note">依据陪练聊天里教练讲的主链归位。每个环节内分若干块：块间有先后（做事）或分类（分析），块内子弹并列可选。原文完整保留，下方搜索为全库搜索。</p>
       </aside>
 
       <section class="abl-list">
@@ -282,8 +335,8 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
               <h4>它是什么 · 怎么设计的</h4>
               <p>把面试真题答案里反复用到的"得分点"洗成一颗颗<b>子弹</b>，按<b>答题时在哪一步用</b>归位成一条动线。原文与数据一字未改，只换了个按场景取用的排法。</p>
               <ul>
-                <li><b>7 分析环节</b>：破题→定性→意义→问题→对策→骨架→结尾，按综合分析题的思考顺序排。</li>
-                <li><b>6 做事环节</b>：组织管理、应急应变各一条线，各分事前 / 事中 / 事后。<b>组织线内部按做事先后排</b>——调研第一、兜底收尾，卡片上标了"第 N 步"。</li>
+                <li><b>7 分析环节</b>：破题→定性→意义→问题→对策→骨架→结尾，按思考顺序排；每个环节里的子弹是<b>并列的任选角度</b>（对策 / 骨架环节还分了"通用 / 场景""主链 / 手法"两组），不是排队做完。</li>
+                <li><b>6 做事环节</b>：组织管理、应急应变各一条线，各分事前 / 事中 / 事后。环节内再<b>按做事先后分块</b>（如组织事前：摸清底数→定方案→设计内容→场地→宣传→兜底），块间有先后、<b>块内子弹并列可选</b>。</li>
                 <li><b>频次标签</b>（红＝全局高频…灰＝细节）标这颗子弹在真题里出现得多不多，可按需筛选。</li>
                 <li><b>论证弹药</b>：每个环节底下挂的论证句式，从论证库按类别接进来，点"引用"记一次使用。</li>
               </ul>
@@ -293,7 +346,7 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
               <ol>
                 <li><b>先认环节</b>：左边点你卡住的那一步（如"讲对策"），只看这一环节的子弹，不淹没在全库里。</li>
                 <li><b>看短标签、点开看原文</b>：每张卡先扫标题和提纲短标签，做法默认收起，点开才看完整操作，别一上来就啃长文。</li>
-                <li><b>顺序套用</b>：做事题照卡片"第 N 步"从上往下走；组织线调研起步，应急线先核实再处置。</li>
+                <li><b>顺序套用</b>：只按环节的<b>块标题</b>走先后（如"阶段① 摸清底数"→"阶段② 定方案"）；同一块里的几颗是并列，按题目挑一颗或叠加，不用挨个做完。分析环节整块并列，挑贴合题目的角度讲即可。</li>
                 <li><b>看案例与真题</b>：点"展开案例 / 真题"看这颗子弹落在哪些题、粉笔解析，点真题可看解析全文。</li>
                 <li><b>去实战</b>：点"用这颗去练 →"直接带着命中真题进陪练，练完到实战训练 / 复盘接着走。</li>
                 <li><b>找不到就全库搜</b>：顶部搜索框按标题 / 做法 / 真题 / 案例全文搜，搜到会标出它属于哪个环节。</li>
@@ -303,11 +356,17 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
         </div>
 
         <div v-if="!shownBullets.length" class="abl-empty">这个节点还没有子弹。</div>
-        <div v-else class="abl-card-grid">
-        <article v-for="b in shownBullets" :key="b.bullet_id" class="abl-card"
+        <div v-else class="abl-phase-list">
+        <section v-for="(blk, bi) in displayBlocks" :key="bi" class="abl-phase">
+          <div v-if="!isSearching" class="abl-phase-head">
+            <span class="abl-phase-name">{{ blk.label }}</span>
+            <span class="abl-phase-count">{{ blk.bullets.length }} 颗 · {{ blk.bullets.length > 1 ? '并列可选' : '' }}</span>
+          </div>
+          <div class="abl-card-grid">
+        <article v-for="b in blk.bullets" :key="b.bullet_id" class="abl-card"
           :class="{ 'abl-card-expanded': expandedBullets.has(b.bullet_id) }">
           <div class="abl-card-top">
-            <span v-if="stepNoOf(b)" class="abl-stepno">第 {{ stepNoOf(b) }} 步</span>
+            <span v-if="isSearching" class="abl-stepno search-slot">{{ CHAIN_LABEL[slotOf(b)] }}</span>
             <span class="abl-card-id">{{ b.bullet_id }}</span>
             <span class="abl-tier" :class="`tier-${b.freq_tier}`">{{ b.tier_label }}</span>
             <span v-for="tag in b.tags_list" :key="tag" class="abl-tag">{{ tag }}</span>
@@ -393,6 +452,8 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
             <div v-else class="abl-questions-empty">暂无关联真题</div>
           </template>
         </article>
+          </div>
+        </section>
         </div>
 
         <!-- 论证弹药：按当前环节挂接论证库条目，默认收起，点开可引用 -->
@@ -497,6 +558,12 @@ const shownBullets = computed(() => isSearching.value ? filteredBullets.value : 
 .abl-card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .abl-card-id { font-size: 10px; color: #b0b7c3; font-family: monospace; }
 .abl-stepno { font-size: 11px; font-weight: 700; color: #fff; background: #047857; padding: 2px 8px; border-radius: 5px; flex-shrink: 0; }
+.abl-stepno.search-slot { background: #6b7280; }
+/* 环节内分块：块间先后/分类，块内并列 */
+.abl-phase-list { display: flex; flex-direction: column; gap: 18px; }
+.abl-phase-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 0 6px 12px; border-left: 3px solid #1e3a8a; }
+.abl-phase-name { font-size: 13px; font-weight: 700; color: #1e3a8a; }
+.abl-phase-count { font-size: 11px; color: #9ca3af; }
 .abl-tier { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; }
 .tier-global_high { background: #fee2e2; color: #b91c1c; }
 .tier-category_high { background: #ffedd5; color: #c2410c; }
