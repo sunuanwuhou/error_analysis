@@ -677,6 +677,10 @@ onUnmounted(() => {
             {{ loading ? '…' : isMockPaper(paper.region_year) ? '练这组 →' : '练整套 →' }}
           </button>
         </div>
+        <details v-if="paper.questions[0]?.material" class="pv-bank-material">
+          <summary>📄 背景材料（{{ paper.questions[0].material.length }} 字）· 点开查看</summary>
+          <div class="pv-bank-material-body">{{ paper.questions[0].material }}</div>
+        </details>
         <div class="pv-paper-qs">
           <div v-for="q in paper.questions" :key="q.id" class="pv-bank-q-wrap">
             <div class="pv-bank-q">
@@ -936,6 +940,16 @@ onUnmounted(() => {
   color: #fff; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .pv-paper-all:disabled { opacity: .6; cursor: default; }
+.pv-bank-material { margin: 0 14px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; }
+.pv-bank-material summary {
+  cursor: pointer; padding: 7px 12px; font-size: 12px; color: #92400e;
+  font-weight: 600; list-style: none;
+}
+.pv-bank-material summary::-webkit-details-marker { display: none; }
+.pv-bank-material-body {
+  padding: 2px 12px 10px; font-size: 12px; line-height: 1.8;
+  color: #78350f; white-space: pre-wrap; max-height: 220px; overflow-y: auto;
+}
 .pv-paper-qs { padding: 6px 14px; }
 .pv-bank-q {
   display: flex; align-items: center; gap: 10px; padding: 8px 0;
