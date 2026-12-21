@@ -24,6 +24,10 @@ function restoreCodeSegments(text: string, segments: string[]): string {
   return text.replace(new RegExp(`${CODE_PREFIX}(\\d+)${CODE_SUFFIX}`, 'g'), (_, idx) => segments[Number(idx)] ?? '')
 }
 
+function doubleBackslashes(value: string): string {
+  return value.replace(/\\/g, '\\\\')
+}
+
 export function injectMathHtml(raw: string): string {
   const { text: protectedText, segments } = protectCodeSegments(raw)
   let text = protectedText
@@ -34,11 +38,14 @@ export function injectMathHtml(raw: string): string {
   text = text.replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) =>
     `\n<div class="note-math-block">\\[${escapeHtml(String(expr).trim())}\\]</div>\n`,
   )
+  // 行内公式走 marked.parse 时，行内 HTML 内的反斜杠会被当作 Markdown 转义吃掉
+  // （\( → (、\% → %），导致 MathJax 认不出定界符。这里把反斜杠加倍，
+  // 让 marked 转义后正好还原成 \(...\) 再交给 MathJax。
   text = text.replace(/\\\((.+?)\\\)/g, (_, expr) =>
-    `<span class="note-math-inline">\\(${escapeHtml(expr)}\\)</span>`,
+    `<span class="note-math-inline">${doubleBackslashes(`\\(${escapeHtml(expr)}\\)`)}</span>`,
   )
   text = text.replace(/(?<![\\$])\$([^$\n]+?)\$/g, (_, expr) =>
-    `<span class="note-math-inline">\\(${escapeHtml(String(expr).trim())}\\)</span>`,
+    `<span class="note-math-inline">${doubleBackslashes(`\\(${escapeHtml(String(expr).trim())}\\)`)}</span>`,
   )
 
   return restoreCodeSegments(text, segments)
