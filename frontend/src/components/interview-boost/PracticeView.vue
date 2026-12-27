@@ -94,6 +94,7 @@ watch(bankYear, (v, old) => { if (v !== old) track('filter_change', { field: 'ye
 const yearOptions = ref<string[]>([]) // 全量年份，来自服务端，筛选后不塌缩
 const sourceOptions = ref<{ value: QuestionSource; label: string }[]>([])
 const openFilter = ref<'year' | 'type' | 'source' | ''>('') // 自定义下拉展开状态
+const bankSort = ref<'asc' | 'desc'>('asc') // 按考试时间排序：默认从早到晚
 
 // 引导训练
 const coachingQ = ref<BoostQuestion | null>(null)
@@ -134,6 +135,27 @@ function isMockPaper(ry: string) { return ry.startsWith('模拟题') }
 function paperMeta(ry: string) {
   const parts = ry.split('·')
   return { exam: parts[0] || '', session: parts[1] || '', theme: parts.slice(2).join('·') }
+}
+function paperTimeKey(ry: string): string | null {
+  const m = ry.match(/(20\d{2})-(\d{2})-(\d{2})([上下]午)/)
+  if (!m) return null
+  return `${m[1]}-${m[2]}-${m[3]} ${m[4] === '上午' ? '0' : '1'}`
+}
+const sortedBankPapers = computed(() => {
+  const arr = [...bankPapers.value]
+  arr.sort((a, b) => {
+    const ka = paperTimeKey(a.region_year)
+    const kb = paperTimeKey(b.region_year)
+    if (ka === null && kb === null) return a.region_year.localeCompare(b.region_year)
+    if (ka === null) return 1
+    if (kb === null) return -1
+    const cmp = ka.localeCompare(kb) || a.region_year.localeCompare(b.region_year)
+    return bankSort.value === 'asc' ? cmp : -cmp
+  })
+  return arr
+})
+function toggleBankSort() {
+  bankSort.value = bankSort.value === 'asc' ? 'desc' : 'asc'
 }
 function typeLabel(id: string) {
   return props.theory.find((t) => t.id === id)?.question_type || id
@@ -651,13 +673,19 @@ onUnmounted(() => {
         <button class="pv-bank-go" :disabled="bankLoading" @click="loadBank">
           {{ bankLoading ? '筛选中…' : '筛选' }}
         </button>
+        <button
+          class="pv-bank-sort"
+          type="button"
+          :title="bankSort === 'asc' ? '当前按考试时间从早到晚，点击切换为从晚到早' : '当前按考试时间从晚到早，点击切换为从早到晚'"
+          @click="toggleBankSort"
+        >{{ bankSort === 'asc' ? '时间 ↑ 从早到晚' : '时间 ↓ 从晚到早' }}</button>
         <span class="pv-bank-count">共 {{ bankTotal }} 题 / {{ bankPapers.length }} 套</span>
       </div>
 
       <div v-if="bankLoading && !bankPapers.length" class="pv-bank-empty">加载题库中…</div>
       <div v-else-if="!bankPapers.length" class="pv-bank-empty">没有符合条件的题目，换个筛选试试。</div>
 
-      <div v-for="paper in bankPapers" :key="paper.region_year" class="pv-paper-card">
+      <div v-for="paper in sortedBankPapers" :key="paper.region_year" class="pv-paper-card">
         <div class="pv-paper-card-head">
           <div class="pv-paper-card-meta">
             <span
@@ -924,6 +952,11 @@ onUnmounted(() => {
   font-size: 13px; font-weight: 700; cursor: pointer;
 }
 .pv-bank-go:disabled { opacity: .6; cursor: default; }
+.pv-bank-sort {
+  padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
+  color: #1e3a8a; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.pv-bank-sort:hover { background: #eef2ff; border-color: #93c5fd; }
 .pv-bank-count { font-size: 12px; color: #9ca3af; margin-left: auto; }
 .pv-bank-empty { text-align: center; color: #9ca3af; font-size: 13px; padding: 30px 10px; }
 .pv-paper-card { border: 1px solid #e5e9f0; border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
