@@ -421,20 +421,25 @@ export function buildRandomNoteReviewQueue(
   ctx: RandomNoteStoreContext,
   options: {
     excludeNodeId?: string
+    excludeIds?: Set<string>
     rootId?: string
     mode?: RandomNoteQueueMode
     skipIds?: Set<string>
     tracking?: Record<string, NoteReviewTrackingEntry>
+    includeViewedToday?: boolean
   } = {},
 ): RandomNoteCandidate[] {
   const rootId = String(options.rootId ?? '')
   const mode = options.mode === 'priority' ? 'priority' : 'weighted'
   const skipIds = options.skipIds ?? new Set<string>()
+  const excludeIds = options.excludeIds ?? new Set<string>()
   const source = collectRandomNoteCandidates(ctx, rootId, options.tracking).filter(item => {
     if (!item.nodeId) return false
     if (item.nodeId === String(options.excludeNodeId || '')) return false
+    if (excludeIds.has(item.nodeId)) return false
     if (skipIds.has(item.nodeId)) return false
-    if (isRandomNoteReviewedToday(options.tracking || loadNoteReviewTracking(), item.nodeId)) return false
+    if (!options.includeViewedToday
+      && isRandomNoteReviewedToday(options.tracking || loadNoteReviewTracking(), item.nodeId)) return false
     return true
   })
   if (!source.length) return []

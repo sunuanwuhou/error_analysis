@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import '@/styles/xingce-knowledge-workspace.css'
 import { useXingceStore } from '@/stores/xingceStore'
 import type { ErrorEntry } from '@/api/xingce'
@@ -80,9 +80,8 @@ const errorCount = computed(() =>
   current.value ? collectErrorsForRandomNotePractice(storeCtx.value, current.value.nodeId).length : 0,
 )
 
-function rebuildQueue(excludeNodeId?: string) {
+function rebuildQueue() {
   const queue = buildRandomNoteReviewQueue(storeCtx.value, {
-    excludeNodeId,
     rootId: rootFilter.value,
     mode: queueMode.value,
     skipIds: skipIds.value,
@@ -102,7 +101,7 @@ function markCurrentViewed() {
 function setQueueMode(mode: RandomNoteQueueMode) {
   if (queueMode.value === mode) return
   queueMode.value = mode
-  rebuildQueue(current.value?.nodeId)
+  rebuildQueue()
 }
 
 function setRootFilter(value: string) {
@@ -110,34 +109,57 @@ function setRootFilter(value: string) {
   rebuildQueue()
 }
 
-function prevItem() {
-  if (reviewIndex.value <= 0) return
-  reviewIndex.value -= 1
-  markCurrentViewed()
-}
-
-function nextItem() {
-  if (reviewIndex.value >= reviewQueue.value.length - 1) return
-  reviewIndex.value += 1
-  markCurrentViewed()
-}
-
-function shuffleItem() {
-  const exclude = current.value?.nodeId
-  const queue = buildRandomNoteReviewQueue(storeCtx.value, {
-    excludeNodeId: exclude,
+// 从候选中取一条本轮尚未展示过的笔记；今日全部看完时可放宽为继续复习已看过的内容
+function pickFreshCandidate(): RandomNoteCandidate | null {
+  const deckIds = new Set(reviewQueue.value.map(item => item.nodeId).filter(Boolean))
+  const excludeIds = new Set<string>([...skipIds.value, ...deckIds])
+  const fresh = buildRandomNoteReviewQueue(storeCtx.value, {
     rootId: rootFilter.value,
     mode: queueMode.value,
     skipIds: skipIds.value,
+    excludeIds,
     tracking: tracking.value,
   })
-  if (!queue.length) {
-    window.alert('没有更多未看过的笔记，可点「刷新」从头计数')
+  if (fresh.length) return fresh[0]
+  const recentIds = new Set(reviewQueue.value.slice(-3).map(item => item.nodeId).filter(Boolean))
+  const relaxed = buildRandomNoteReviewQueue(storeCtx.value, {
+    rootId: rootFilter.value,
+    mode: queueMode.value,
+    skipIds: skipIds.value,
+    excludeIds: new Set([...excludeIds, ...recentIds]),
+    tracking: tracking.value,
+    includeViewedToday: true,
+  })
+  return relaxed[0] ?? null
+}
+
+function appendFreshItem(emptyTip: string) {
+  const next = pickFreshCandidate()
+  if (!next) {
+    window.alert(emptyTip)
     return
   }
-  reviewQueue.value = queue
-  reviewIndex.value = 0
+  // 追加而非替换，保留本轮浏览历史，使「上一个」可回退
+  reviewQueue.value = [...reviewQueue.value, next]
+  reviewIndex.value = reviewQueue.value.length - 1
   markCurrentViewed()
+}
+
+function prevItem() {
+  if (reviewIndex.value <= 0) return
+  reviewIndex.value -= 1
+}
+
+function nextItem() {
+  if (reviewIndex.value < reviewQueue.value.length - 1) {
+    reviewIndex.value += 1
+    return
+  }
+  appendFreshItem('当前筛选下没有更多笔记，可点「刷新」从头计数')
+}
+
+function shuffleItem() {
+  appendFreshItem('没有更多可换的笔记，可点「刷新」从头计数')
 }
 
 function refreshCycle() {
@@ -166,14 +188,14 @@ function skipItem() {
   const item = current.value
   if (!item?.nodeId) return
   skipIds.value = new Set(skipIds.value).add(item.nodeId)
-  const hadNext = reviewIndex.value < reviewQueue.value.length - 1
-  reviewQueue.value = reviewQueue.value.filter(row => row.nodeId !== item.nodeId)
-  if (!reviewQueue.value.length) {
+  const nextQueue = reviewQueue.value.filter(row => row.nodeId !== item.nodeId)
+  reviewQueue.value = nextQueue
+  if (!nextQueue.length) {
     reviewIndex.value = -1
     window.alert('当前筛选下没有更多笔记')
     return
   }
-  if (!hadNext) reviewIndex.value = Math.max(0, reviewQueue.value.length - 1)
+  reviewIndex.value = Math.max(0, Math.min(reviewIndex.value, nextQueue.length - 1))
   markCurrentViewed()
 }
 
@@ -212,10 +234,6 @@ function startAllPractice() {
   emit('startPractice', { queue, title: `笔记全部错题 · ${item.title} (${queue.length}题)` })
   emit('close')
 }
-
-watch(current, (item, prev) => {
-  if (item?.nodeId && item.nodeId !== prev?.nodeId) markCurrentViewed()
-})
 
 rebuildQueue()
 </script>
@@ -293,7 +311,7 @@ rebuildQueue()
 
           <div class="rnr-actions">
             <button type="button" class="btn btn-secondary btn-sm" :disabled="reviewIndex <= 0" @click="prevItem">上一个</button>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="reviewIndex >= reviewQueue.length - 1" @click="nextItem">下一个</button>
+            <button type="button" class="btn btn-secondary btn-sm" @click="nextItem">下一个</button>
             <button type="button" class="btn btn-secondary btn-sm" @click="shuffleItem">换一条</button>
             <button type="button" class="btn btn-secondary btn-sm" @click="skipItem">跳过</button>
             <button type="button" class="btn btn-secondary btn-sm" @click="startHighValuePractice">练高价值错题(5题)</button>
