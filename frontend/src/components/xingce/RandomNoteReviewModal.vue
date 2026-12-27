@@ -320,7 +320,7 @@ rebuildQueue()
 }
 .rnr-modal {
   position: relative;
-  width: min(860px, 96vw);
+  width: min(1040px, 96vw);
   max-height: 90vh;
   overflow: auto;
   background: #fff;
@@ -467,7 +467,7 @@ rebuildQueue()
   border: 1px solid #e5e7eb;
   border-radius: 12px;
   background: #fff;
-  height: min(48vh, 520px);
+  height: min(54vh, 560px);
   min-height: 280px;
   overflow: hidden;
   padding: 14px;

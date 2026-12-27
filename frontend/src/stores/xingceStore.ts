@@ -6,19 +6,17 @@ import { cloneDefaultDirTree, cloneDefaultTypeRules } from '@/lib/xingceDefaults
 
 // ── 知识树工具 ────────────────────────────────────────────────────────────────
 
-// 与旧版一级知识目录对齐：旧版保留 9 个一级根（含未分类/其他/行政执法/政治理论），
-// 仅把明显的题型别名（如“片段阅读”）折叠到对应根下。此前这里只列 6 个，
-// 导致 buildTree 把未分类/行政执法/政治理论当作“脏根”折叠进“其他”。
+// 与真实知识树一级节点对齐：8 个一级根、政治理论置顶、不再合成「未分类」虚拟根。
+// 仅把明显的题型别名（如“片段阅读”）折叠到对应根下，脏根统一归入「其他」。
 const FIXED_ROOT_ORDER = [
+  '政治理论',
   '言语理解与表达',
   '判断推理',
   '数量关系',
   '资料分析',
   '常识判断',
-  '未分类',
   '其他',
   '行政执法',
-  '政治理论',
 ]
 const KNOWLEDGE_EXPANDED_STORAGE_KEY = 'xc_vue_knowledge_expanded_ids'
 const ACTIVE_NODE_STORAGE_KEY = 'xc_vue_active_node_id'
@@ -178,7 +176,7 @@ function buildTree(flatNodes: KnowledgeNode[]): KnowledgeNode[] {
   // 仅清洗展示层结构，不改写原始 knowledgeNodes，避免误伤历史数据。
   for (const raw of flatNodes) {
     const id = String(raw.id || '').trim()
-    const title = normalizeDisplayTitle(raw.title, '未分类')
+    const title = normalizeDisplayTitle(raw.title, '其他')
     if (!id || !title) continue
     if (INVALID_NODE_TITLES.has(title.toLowerCase())) continue
     const parentIdRaw = raw.parentId == null ? null : String(raw.parentId).trim()

@@ -1,5 +1,6 @@
 import { marked } from 'marked'
 import { injectMathHtml } from '@/lib/noteMath'
+import { repairGfmTables } from '@/lib/repairGfmTables'
 
 export type MdHeading = {
   level: number
@@ -153,7 +154,7 @@ export function renderKnowledgeNoteArticleHtml(
   raw: string,
   opts: { nodeId?: string; noteImages?: Record<string, string> } = {},
 ): string {
-  const markdown = normalizeNoteMarkdownForRender(raw, opts.noteImages || {})
+  const markdown = repairGfmTables(normalizeNoteMarkdownForRender(raw, opts.noteImages || {}))
   if (!markdown.trim()) return ''
   const anchorPrefix = getKnowledgeNoteAnchorPrefix(opts.nodeId || 'default')
   const html = marked.parse(injectMathHtml(markdown), { gfm: true, breaks: true }) as string
@@ -165,7 +166,7 @@ export function renderNoteTocHtml(headings: MdHeading[], anchorPrefix: string): 
   if (!headings.length) {
     return (
       '<div class="note-toc note-toc-floating">' +
-      '<div class="note-toc-title"><span>本页笔记目录</span><span>0</span></div>' +
+      '<div class="note-toc-title"><span>本页笔记目录</span><span class="note-toc-title-right"><span>0</span><button type="button" class="note-toc-toggle" data-toc-toggle="1" title="收起目录以加宽正文">收起</button></span></div>' +
       '<div class="note-toc-list"><div class="note-toc-item">还没有 Markdown 标题，使用 # 概括 或 ## 方法</div></div>' +
       '</div>'
     )
@@ -182,7 +183,7 @@ export function renderNoteTocHtml(headings: MdHeading[], anchorPrefix: string): 
     .join('')
   return (
     '<div class="note-toc note-toc-floating">' +
-    `<div class="note-toc-title"><span>本页笔记目录</span><span>${headings.length}</span></div>` +
+    `<div class="note-toc-title"><span>本页笔记目录</span><span class="note-toc-title-right"><span>${headings.length}</span><button type="button" class="note-toc-toggle" data-toc-toggle="1" title="收起目录以加宽正文">收起</button></span></div>` +
     `<div class="note-toc-list">${items}</div>` +
     '</div>'
   )
@@ -191,6 +192,7 @@ export function renderNoteTocHtml(headings: MdHeading[], anchorPrefix: string): 
 export function renderNotePreviewLayout(articleHtml: string, tocHtml: string): string {
   const article =
     `<div class="note-preview-article-scroll">` +
+    `<button type="button" class="note-toc-expand" data-toc-expand="1" title="展开本页目录">目录</button>` +
     `<article class="note-preview-article np-md">${articleHtml || ''}</article>` +
     `</div>`
   if (!tocHtml) {
@@ -213,7 +215,7 @@ export function renderKnowledgeNotePreview(
   layoutHtml: string
   headings: MdHeading[]
 } {
-  const markdown = normalizeNoteMarkdownForRender(raw, opts.noteImages || {})
+  const markdown = repairGfmTables(normalizeNoteMarkdownForRender(raw, opts.noteImages || {}))
   const headings = extractMdHeadings(markdown)
   const anchorPrefix = getKnowledgeNoteAnchorPrefix(opts.nodeId || 'default')
   const articleHtml = renderKnowledgeNoteArticleHtml(markdown, opts)

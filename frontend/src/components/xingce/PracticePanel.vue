@@ -59,6 +59,7 @@ const emit = defineEmits<{
   startRandomNote: []
   openAdd: []
   openImport: []
+  openGlobalSearch: []
   openMarkdownEditor: []
   openHistory: []
   openTypeRules: []
@@ -91,18 +92,14 @@ async function logout() {
 <template>
   <template v-if="!store.knowledgeFocusMode">
     <div class="sidebar-tools">
-      <div class="sidebar-tools-row sidebar-module-portal-slot">
-        <button type="button" class="btn btn-module-portal-hero" @click="goModuleHome">
-          <span class="btn-module-portal-main">切换模块</span>
-          <span class="btn-module-portal-sub">使用顶部 Tab 切换</span>
-        </button>
-      </div>
       <div class="sidebar-tools-row">
-        <button type="button" class="btn btn-primary" @click="emit('openAdd')">+ 添加</button>
-        <button type="button" class="btn btn-secondary" @click="emit('openImport')">导入错题</button>
+        <button type="button" class="btn btn-primary" @click="emit('openMarkdownEditor')">+ 写笔记</button>
+        <button type="button" class="btn btn-secondary" @click="emit('startRandomNote')">随机笔记</button>
         <MoreMenu
           @open-import="emit('openImport')"
           @random-note="emit('startRandomNote')"
+          @open-global-search="emit('openGlobalSearch')"
+          @module-home="goModuleHome"
           @open-markdown-editor="emit('openMarkdownEditor')"
           @open-history="emit('openHistory')"
           @open-type-rules="emit('openTypeRules')"
@@ -110,6 +107,9 @@ async function logout() {
           @open-claude-bank="emit('openClaudeBank')"
           @open-claude-import="emit('openClaudeImport')"
         />
+      </div>
+      <div class="sidebar-tools-row">
+        <button type="button" class="btn btn-secondary" @click="emit('openAdd')">+ 录入错题</button>
       </div>
 
       <div class="cloud-controls sidebar-cloud-controls">

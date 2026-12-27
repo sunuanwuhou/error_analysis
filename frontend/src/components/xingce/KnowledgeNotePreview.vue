@@ -84,12 +84,32 @@ function syncActiveToc() {
   if (current?.id) activeAnchorId.value = current.id
 }
 
+function setTocCollapsed(layout: HTMLElement, collapsed: boolean) {
+  layout.classList.toggle('toc-collapsed', collapsed)
+  if (rootRef.value) rootRef.value.dataset.tocCollapsed = collapsed ? '1' : '0'
+}
+
 function bindTocClicks() {
   const root = rootRef.value
   if (!root || root.dataset.tocBound === '1') return
   root.dataset.tocBound = '1'
   root.addEventListener('click', (event) => {
-    const item = (event.target as HTMLElement | null)?.closest<HTMLElement>('.note-toc-item[data-anchor-id]')
+    const target = event.target as HTMLElement | null
+    const collapseBtn = target?.closest<HTMLElement>('.note-toc-toggle[data-toc-toggle]')
+    if (collapseBtn) {
+      event.preventDefault()
+      const layout = root.querySelector<HTMLElement>('.note-preview-layout')
+      if (layout) setTocCollapsed(layout, true)
+      return
+    }
+    const expandBtn = target?.closest<HTMLElement>('.note-toc-expand[data-toc-expand]')
+    if (expandBtn) {
+      event.preventDefault()
+      const layout = root.querySelector<HTMLElement>('.note-preview-layout')
+      if (layout) setTocCollapsed(layout, false)
+      return
+    }
+    const item = target?.closest<HTMLElement>('.note-toc-item[data-anchor-id]')
     if (!item) return
     event.preventDefault()
     scrollToAnchor(item.getAttribute('data-anchor-id') || '')
@@ -119,6 +139,8 @@ function paintActiveTocItems() {
 function hydratePreview() {
   const root = rootRef.value
   if (!root) return
+  const layout = root.querySelector<HTMLElement>('.note-preview-layout')
+  if (layout) layout.classList.toggle('toc-collapsed', root.dataset.tocCollapsed === '1')
   bindTocClicks()
   bindHeadingClicks()
   paintActiveTocItems()

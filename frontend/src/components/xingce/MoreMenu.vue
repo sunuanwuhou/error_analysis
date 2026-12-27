@@ -9,6 +9,8 @@ import DashboardModal from './DashboardModal.vue'
 const emit = defineEmits<{
   openImport: []
   randomNote: []
+  openGlobalSearch: []
+  moduleHome: []
   openMarkdownEditor: []
   openHistory: []
   openTypeRules: []
@@ -200,6 +202,8 @@ function openStats() {
     <button type="button" class="btn btn-secondary" @click="toggle">更多</button>
 
     <div ref="menuRef" class="more-menu-panel">
+      <button type="button" class="btn btn-secondary" @click="() => { open = false; emit('openGlobalSearch') }">全局搜索</button>
+      <button type="button" class="btn btn-secondary" @click="() => { open = false; emit('moduleHome') }">切换模块</button>
       <button type="button" class="btn btn-secondary" @click="() => { open = false; emit('openImport') }">导入错题</button>
       <button type="button" class="btn btn-secondary" @click="() => { open = false; emit('randomNote') }">随机笔记</button>
       <button type="button" class="btn btn-secondary" @click="exportJson">导出</button>

@@ -45,6 +45,7 @@ const notePracticeTitle = ref('')
 /** 与旧版 `switchTab` 默认一致：工作区先展示「学习笔记」 */
 const mainTab = ref<'notes' | 'errors'>('notes')
 const mobileSidebarOpen = ref(false)
+const noteFocusShell = ref(false)
 
 const runtimeMode = computed(() => {
   if (typeof window === 'undefined') return 'unknown'
@@ -247,7 +248,7 @@ function onPickSuite(paperId: string, questionId: string) {
 </script>
 
 <template>
-  <div class="xc-vue-legacy xc-workspace">
+  <div class="xc-vue-legacy xc-workspace" :class="{ 'note-focus-shell': noteFocusShell }">
     <div v-if="store.loading" class="xc-loading">
       <div class="xc-spinner" />
       <p>加载数据中…</p>
@@ -281,6 +282,7 @@ function onPickSuite(paperId: string, questionId: string) {
           @start-random-note="onStartRandomNote"
           @open-add="openAddModal()"
           @open-import="showImportModal = true"
+          @open-global-search="showGlobalSearch = true"
           @open-markdown-editor="onOpenMarkdownEditor"
           @open-history="showHistoryModal = true"
           @open-type-rules="showTypeRulesModal = true"
@@ -315,6 +317,15 @@ function onPickSuite(paperId: string, questionId: string) {
               </button>
             </div>
             <div class="xc-ws-top-meta">
+              <button
+                type="button"
+                class="xc-note-focus-btn"
+                :class="{ active: noteFocusShell }"
+                :title="noteFocusShell ? '显示左侧知识树' : '隐藏左侧知识树，专注阅读笔记'"
+                @click="noteFocusShell = !noteFocusShell"
+              >
+                {{ noteFocusShell ? '显示目录' : '专注笔记' }}
+              </button>
               <span v-if="store.saving" class="xc-save-pill saving">保存中…</span>
               <span v-else-if="store.lastSavedAt" class="xc-save-pill saved">已保存</span>
             </div>
@@ -447,5 +458,24 @@ function onPickSuite(paperId: string, questionId: string) {
 .xc-save-pill.saved {
   background: #f6ffed;
   color: #389e0d;
+}
+.xc-note-focus-btn {
+  border: 1px solid #e2d5c6;
+  background: #fff;
+  color: #8b5a2b;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: 0.18s ease;
+}
+.xc-note-focus-btn:hover {
+  background: #fff7ed;
+}
+.xc-note-focus-btn.active {
+  background: #fff2df;
+  border-color: #f3c892;
+  color: #c2410c;
 }
 </style>
